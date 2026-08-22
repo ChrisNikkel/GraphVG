@@ -26,6 +26,7 @@ type Graph =
         DomainPolicy : DomainPolicy
         LayoutSpacing : LayoutSpacing
         CanvasSize : float
+        Layout : SubplotLayout
     }
 
 module Graph =
@@ -106,19 +107,20 @@ module Graph =
             DomainPolicy = Padded 0.1
             LayoutSpacing = LayoutSpacing.defaults
             CanvasSize = snd (pixelRangeOf xScale)
+            Layout = SubplotLayout.Single
         }
 
     let createWithSeries (series : Series) =
         let policy =
             match series.Kind with
-            | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop -> IncludeZero
-            | Heatmap _ | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ -> Tight
+            | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar -> IncludeZero
+            | Heatmap _ | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> Tight
             | _ -> Padded 0.1
         let domain, range = pointBounds [ series ]
         let xScale, yScale = buildScales (applyPolicy policy domain) (applyPolicy policy range)
         let xAxis, yAxis =
             match series.Kind with
-            | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ -> None, None
+            | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> None, None
             | _ -> defaultAxes xScale yScale
         {
             Series = [ series ]
@@ -136,6 +138,7 @@ module Graph =
             DomainPolicy = policy
             LayoutSpacing = LayoutSpacing.defaults
             CanvasSize = snd (pixelRangeOf xScale)
+            Layout = SubplotLayout.Single
         }
 
     // ── Bounds helpers ──────────────────────────────────────────────────────────
@@ -149,14 +152,30 @@ module Graph =
             XScale = withScaleDomain (domainMin - domainPadding, domainMax + domainPadding) graph.XScale
             YScale = withScaleDomain (rangeMin - rangePadding, rangeMax + rangePadding) graph.YScale }
 
+    let private stackedMaxY (kind : SeriesKind) (series : Series list) =
+        let relevant = series |> List.filter (fun s -> s.Kind = kind)
+        if relevant.Length < 2 then None
+        else
+            let allXs = relevant |> List.collect (fun s -> s.Points |> List.map fst) |> List.distinct
+            allXs
+            |> List.map (fun x ->
+                relevant |> List.sumBy (fun s ->
+                    s.Points |> List.tryFind (fun (px, _) -> abs (px - x) < epsilon)
+                    |> Option.map snd
+                    |> Option.defaultValue 0.0))
+            |> (fun sums -> if sums.IsEmpty then None else Some (List.max sums))
+
     let private recalcBounds graph =
         let domain, _ = pointBounds graph.Series
         let leftSeries = graph.Series |> List.filter (fun s -> s.YAxis = YLeft)
-        let _, leftRange =
-            if leftSeries.IsEmpty then pointBounds graph.Series
-            else pointBounds leftSeries
+        let effectiveLeft = if leftSeries.IsEmpty then graph.Series else leftSeries
+        let _, leftRange = pointBounds effectiveLeft
+        let adjustedRange =
+            match stackedMaxY StackedBar effectiveLeft with
+            | Some m when m > snd leftRange -> (fst leftRange, m)
+            | _ -> leftRange
         let newXScale = Scale.linear (applyPolicy graph.DomainPolicy domain) (pixelRangeOf graph.XScale)
-        let newYScale = Scale.linear (applyPolicy graph.DomainPolicy leftRange) (pixelRangeOf graph.YScale)
+        let newYScale = Scale.linear (applyPolicy graph.DomainPolicy adjustedRange) (pixelRangeOf graph.YScale)
         let xAxis, yAxis = defaultAxes newXScale newYScale
         {
             graph with
@@ -194,6 +213,7 @@ module Graph =
     let addAnnotation annotation (graph : Graph) = { graph with Annotations = graph.Annotations @ [ annotation ] }
     let withLegend legend (graph : Graph) = { graph with Legend = Some legend }
     let withLayoutSpacing spacing (graph : Graph) = { graph with LayoutSpacing = spacing }
+    let withLayout (layout : SubplotLayout) (graph : Graph) = { graph with Layout = layout }
 
     let withRightYRange range (graph : Graph) =
         let cs = canvasSizeOf graph
@@ -259,6 +279,8 @@ module Graph =
     let private computeStacking (allSeries : Series list) =
         [ stackingFor StackedArea false allSeries
           stackingFor NormalizedStackedArea true allSeries
+          stackingFor StackedBar false allSeries
+          stackingFor NormalizedStackedBar true allSeries
           streamgraphStacking allSeries ]
         |> List.concat
         |> Map.ofList
@@ -375,6 +397,35 @@ module Graph =
                         | Cross ->
                             centerLines (cx, cy) r crossUnit
                             |> List.map (fun (from', to') -> Line.create (Point.ofFloats from') (Point.ofFloats to') |> Element.createWithStyle crossStyle))
+                | StripPlot | HorizontalStripPlot ->
+                    let r = (series.PointRadius |> Option.defaultValue (canvasSize * 0.004)) * sf
+                    let jitterSpread = r * 2.5
+                    let fillStyle = Style.empty |> Style.withFillPen seriesPen
+                    let crossStyle = Style.createWithPen seriesPen |> Style.withFillOpacity 0.0
+                    let deterministicJitter idx =
+                        let h = (idx * 1664525 + 1013904223) &&& System.Int32.MaxValue
+                        (float h / float System.Int32.MaxValue - 0.5) * 2.0 * jitterSpread
+                    series.Points
+                    |> List.mapi (fun idx (x, y) ->
+                        let svgX, svgY = toCoord (x, y)
+                        let jitter = deterministicJitter idx
+                        let cx, cy =
+                            match series.Kind with
+                            | StripPlot -> svgX + jitter, svgY
+                            | _ -> svgX, svgY + jitter
+                        let polygon unit =
+                            Polygon.ofList (centerPolygon (cx, cy) r unit |> List.map Point.ofFloats)
+                            |> Element.createWithStyle fillStyle
+                        match series.PointShape with
+                        | PointShape.Circle ->
+                            [ Circle.create (Point.ofFloats (cx, cy)) (Length.ofFloat r) |> Element.createWithStyle fillStyle ]
+                        | Square -> [ polygon squareUnit ]
+                        | Diamond -> [ polygon diamondUnit ]
+                        | Triangle -> [ polygon triangleUnit ]
+                        | Cross ->
+                            centerLines (cx, cy) r crossUnit
+                            |> List.map (fun (from', to') -> Line.create (Point.ofFloats from') (Point.ofFloats to') |> Element.createWithStyle crossStyle))
+                    |> List.concat
                 | SeriesKind.Line ->
                     let strokePen = series.StrokeWidth |> Option.map (fun width -> seriesPen |> Pen.withWidth (Length.ofFloat (width * sf))) |> Option.defaultValue seriesPen
                     let style =
@@ -405,6 +456,47 @@ module Graph =
                         |> applyDash series.StrokeDash
                     let stepPoints = expandStepPoints mode series.Points
                     [ Polyline.ofList (stepPoints |> List.map toSvgPoint) |> Element.createWithStyle style ]
+                | BumpLine ->
+                    let strokePen = series.StrokeWidth |> Option.map (fun width -> seriesPen |> Pen.withWidth (Length.ofFloat (width * sf))) |> Option.defaultValue seriesPen
+                    let curveStyle =
+                        Style.createWithPen strokePen
+                        |> Style.withFillOpacity 0.0
+                        |> applyDash series.StrokeDash
+                    let dotStyle = Style.empty |> Style.withFillPen seriesPen
+                    let curveEls =
+                        match series.Points with
+                        | [] | [_] -> []
+                        | _ ->
+                            let path =
+                                series.Points
+                                |> List.pairwise
+                                |> List.fold (fun (p, isFirst) (pt1, pt2) ->
+                                    let svgPt1 = toSvgPoint pt1
+                                    let svgPt2 = toSvgPoint pt2
+                                    let px1, py1 = Point.toFloats svgPt1
+                                    let px2, py2 = Point.toFloats svgPt2
+                                    let midX = (px1 + px2) / 2.0
+                                    let p' =
+                                        if isFirst then
+                                            p
+                                            |> Path.addMoveTo Absolute svgPt1
+                                            |> Path.addCubicBezierCurveTo Absolute (Point.ofFloats (midX, py1)) (Point.ofFloats (midX, py2)) svgPt2
+                                        else
+                                            p
+                                            |> Path.addCubicBezierCurveTo Absolute (Point.ofFloats (midX, py1)) (Point.ofFloats (midX, py2)) svgPt2
+                                    p', false) (Path.empty, true)
+                                |> fst
+                            [ path |> Element.createWithStyle curveStyle ]
+                    let dotEls =
+                        let dotRadius = series.PointRadius |> Option.defaultValue 0.0
+                        if dotRadius <= 0.0 then []
+                        else
+                            let r = dotRadius * sf
+                            series.Points
+                            |> List.map (fun pt ->
+                                Circle.create (toSvgPoint pt) (Length.ofFloat r)
+                                |> Element.createWithStyle dotStyle)
+                    curveEls @ dotEls
                 | Area ->
                     let strokePen = series.StrokeWidth |> Option.map (fun width -> seriesPen |> Pen.withWidth (Length.ofFloat (width * sf))) |> Option.defaultValue seriesPen
                     let style =
@@ -740,6 +832,20 @@ module Graph =
                         let topPts = List.map2 toSvgXY xValues tops
                         let basePts = List.map2 toSvgXY xValues baselines
                         [ Polygon.ofList (topPts @ List.rev basePts) |> Element.createWithStyle style ]
+                | StackedBar | NormalizedStackedBar ->
+                    match Map.tryFind i stackingMap with
+                    | None -> []
+                    | Some (xValues, baselines, tops) ->
+                        let fillStyle = Style.createWithPen seriesPen |> Style.withFillPen seriesPen |> Style.withFillOpacity series.Opacity
+                        let barHalfWidth = inferMinSpacing xValues * 0.4
+                        List.zip3 xValues baselines tops
+                        |> List.map (fun (x, baseline, top) ->
+                            let svgX1, svgY1 = toCoord (x - barHalfWidth, top)
+                            let svgX2, svgY2 = toCoord (x + barHalfWidth, baseline)
+                            Rect.create
+                                (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
+                                (Area.ofFloats (abs (svgX2 - svgX1), max sf (abs (svgY2 - svgY1))))
+                            |> Element.createWithStyle fillStyle)
                 | ParallelSets(dimensions, flows) ->
                     let numDims = dimensions.Length
                     if numDims < 2 || flows.IsEmpty then []
@@ -1126,6 +1232,35 @@ module Graph =
                             Polyline.ofList kdePts
                             |> Element.createWithStyle strokeStyle
                         [ fillEl; strokeEl ]
+                | Dumbbell x2Values ->
+                    let lineWidth = (series.StrokeWidth |> Option.defaultValue (canvasSize * 0.0015)) * sf
+                    let dotRadius = (series.PointRadius |> Option.defaultValue (canvasSize * 0.006)) * sf
+                    let lineStyle = Style.createWithPen (seriesPen |> Pen.withWidth (Length.ofFloat lineWidth)) |> Style.withFillOpacity 0.0
+                    let dotStyle = Style.empty |> Style.withFillPen seriesPen
+                    let crossStyle = Style.createWithPen seriesPen |> Style.withFillOpacity 0.0
+                    let dot cx cy =
+                        match series.PointShape with
+                        | PointShape.Circle ->
+                            [ Circle.create (Point.ofFloats (cx, cy)) (Length.ofFloat dotRadius) |> Element.createWithStyle dotStyle ]
+                        | Square ->
+                            [ Polygon.ofList (centerPolygon (cx, cy) dotRadius squareUnit |> List.map Point.ofFloats) |> Element.createWithStyle dotStyle ]
+                        | Diamond ->
+                            [ Polygon.ofList (centerPolygon (cx, cy) dotRadius diamondUnit |> List.map Point.ofFloats) |> Element.createWithStyle dotStyle ]
+                        | Triangle ->
+                            [ Polygon.ofList (centerPolygon (cx, cy) dotRadius triangleUnit |> List.map Point.ofFloats) |> Element.createWithStyle dotStyle ]
+                        | Cross ->
+                            centerLines (cx, cy) dotRadius crossUnit
+                            |> List.map (fun (from', to') -> Line.create (Point.ofFloats from') (Point.ofFloats to') |> Element.createWithStyle crossStyle)
+                    series.Points
+                    |> List.mapi (fun idx (x1, y) ->
+                        let x2 = x2Values |> List.tryItem idx |> Option.defaultValue x1
+                        let svgX1, svgY = toCoord (x1, y)
+                        let svgX2, _ = toCoord (x2, y)
+                        let connector =
+                            Line.create (Point.ofFloats (svgX1, svgY)) (Point.ofFloats (svgX2, svgY))
+                            |> Element.createWithStyle lineStyle
+                        connector :: (dot svgX1 svgY @ dot svgX2 svgY))
+                    |> List.concat
                 | Pie sliceLabels ->
                     if series.Points.IsEmpty then []
                     else
@@ -1183,6 +1318,132 @@ module Graph =
                                           |> Element.createWithStyle labelStyle ]
                                 sliceEl :: labelEls)
                             |> List.concat
+                | Sunburst nodes ->
+                    if nodes.IsEmpty then []
+                    else
+                        let scx = cs / 2.0
+                        let scy = cs / 2.0
+                        let innerRadius = cs * 0.08
+                        let ringWidth = cs * 0.20
+                        let tau = 2.0 * Math.PI
+                        let startOffset = -Math.PI / 2.0
+
+                        let nodeMap = nodes |> List.map (fun n -> n.Label, n) |> Map.ofList
+
+                        let childrenMap =
+                            nodes
+                            |> List.choose (fun n -> n.Parent |> Option.map (fun p -> p, n.Label))
+                            |> List.groupBy fst
+                            |> List.map (fun (p, pairs) -> p, pairs |> List.map snd)
+                            |> Map.ofList
+
+                        let childrenOf label = childrenMap |> Map.tryFind label |> Option.defaultValue []
+
+                        let roots = nodes |> List.filter (fun n -> n.Parent = None) |> List.map (fun n -> n.Label)
+
+                        let rec effectiveValue label =
+                            match Map.tryFind label nodeMap with
+                            | None -> 0.0
+                            | Some n ->
+                                let children = childrenOf label
+                                if children.IsEmpty then n.Value
+                                else max n.Value (children |> List.sumBy effectiveValue)
+
+                        let rec layoutArcs label depth startAngle endAngle rootLabel =
+                            let children = childrenOf label
+                            let thisArc = label, depth, startAngle, endAngle, rootLabel
+                            if children.IsEmpty then [ thisArc ]
+                            else
+                                let totalChildValue = children |> List.sumBy effectiveValue
+                                if totalChildValue <= 0.0 then [ thisArc ]
+                                else
+                                    let span = endAngle - startAngle
+                                    let childArcs, _ =
+                                        children
+                                        |> List.mapFold (fun cursor child ->
+                                            let ev = effectiveValue child
+                                            let childSpan = ev / totalChildValue * span
+                                            layoutArcs child (depth + 1) cursor (cursor + childSpan) rootLabel,
+                                            cursor + childSpan) startAngle
+                                    thisArc :: List.concat childArcs
+
+                        let totalRootValue = roots |> List.sumBy effectiveValue
+                        if totalRootValue <= 0.0 then []
+                        else
+
+                        let allArcs =
+                            roots
+                            |> List.mapFold (fun cursor root ->
+                                let ev = effectiveValue root
+                                let span = ev / totalRootValue * tau
+                                layoutArcs root 0 cursor (cursor + span) root,
+                                cursor + span) startOffset
+                            |> fst
+                            |> List.concat
+
+                        let labelFontSize = canvasSize * 0.011 * sf
+                        let textStyle = Style.empty |> Style.withFill (Color.ofName White)
+
+                        allArcs
+                        |> List.collect (fun (label, depth, startAngle, endAngle, rootLabel) ->
+                            let arcSpan = endAngle - startAngle
+                            if arcSpan <= epsilon then []
+                            else
+                                let rInner = innerRadius + float depth * ringWidth
+                                let rOuter = rInner + ringWidth
+                                let colorIdx = roots |> List.tryFindIndex (fun r -> r = rootLabel) |> Option.defaultValue 0
+                                let baseColor = (Theme.penForSeries colorIdx graph.Theme).Color
+                                let opacity = series.Opacity * (1.0 - float depth * 0.18) |> max 0.25
+                                let fillStyle =
+                                    Style.empty
+                                    |> Style.withFill baseColor
+                                    |> Style.withFillOpacity opacity
+                                    |> Style.withStroke graph.Theme.Background
+                                    |> Style.withStrokeWidth (Length.ofFloat (cs * 0.002))
+                                let largeArc = arcSpan > Math.PI
+                                let arcEl =
+                                    if arcSpan >= tau - 0.0001 then
+                                        let outerEl =
+                                            Circle.create (Point.ofFloats (scx, scy)) (Length.ofFloat rOuter)
+                                            |> Element.createWithStyle fillStyle
+                                        let holeStyle =
+                                            Style.empty
+                                            |> Style.withFill graph.Theme.Background
+                                            |> Style.withFillOpacity 1.0
+                                        let innerEl =
+                                            Circle.create (Point.ofFloats (scx, scy)) (Length.ofFloat rInner)
+                                            |> Element.createWithStyle holeStyle
+                                        [ outerEl; innerEl ]
+                                    else
+                                        let innerStartX = scx + rInner * cos startAngle
+                                        let innerStartY = scy + rInner * sin startAngle
+                                        let innerEndX   = scx + rInner * cos endAngle
+                                        let innerEndY   = scy + rInner * sin endAngle
+                                        let outerEndX   = scx + rOuter * cos endAngle
+                                        let outerEndY   = scy + rOuter * sin endAngle
+                                        let outerStartX = scx + rOuter * cos startAngle
+                                        let outerStartY = scy + rOuter * sin startAngle
+                                        [ Path.empty
+                                          |> Path.addMoveTo Absolute (Point.ofFloats (innerStartX, innerStartY))
+                                          |> Path.addEllipticalArcCurveTo Absolute (Point.ofFloats (rInner, rInner)) 0.0 largeArc true (Point.ofFloats (innerEndX, innerEndY))
+                                          |> Path.addLineTo Absolute (Point.ofFloats (outerEndX, outerEndY))
+                                          |> Path.addEllipticalArcCurveTo Absolute (Point.ofFloats (rOuter, rOuter)) 0.0 largeArc false (Point.ofFloats (outerStartX, outerStartY))
+                                          |> Path.addClosePath
+                                          |> Element.createWithStyle fillStyle ]
+                                let midAngle = (startAngle + endAngle) / 2.0
+                                let midRadius = (rInner + rOuter) / 2.0
+                                let arcLen = arcSpan * midRadius
+                                let labelEls =
+                                    if arcLen < canvasSize * 0.05 * sf then []
+                                    else
+                                        let lx = scx + midRadius * cos midAngle
+                                        let ly = scy + midRadius * sin midAngle
+                                        [ Text.create (Point.ofFloats (lx, ly)) label
+                                          |> Text.withFontSize labelFontSize
+                                          |> Text.withAnchor Middle
+                                          |> Text.withBaseline CentralBaseline
+                                          |> Element.createWithStyle textStyle ]
+                                arcEl @ labelEls)
             else []
         let cs = snd (pixelRangeOf graph.XScale)
         let errorElements =

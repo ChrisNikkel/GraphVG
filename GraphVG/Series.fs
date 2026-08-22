@@ -4,6 +4,10 @@ open System
 open SharpVG
 open CommonMath
 
+type SubplotLayout =
+    | Single
+    | Grid of rows: int * cols: int
+
 type PointShape = Circle | Square | Diamond | Cross | Triangle
 
 type StrokeDash =
@@ -47,6 +51,13 @@ type BulletData =
         Ranges : BulletRange list
     }
 
+type SunburstNode =
+    {
+        Label : string
+        Value : float
+        Parent : string option
+    }
+
 type SeriesKind =
     | Scatter
     | Line
@@ -76,6 +87,13 @@ type SeriesKind =
     | Bullet of bullets: BulletData list
     | Hexbin of radius: float
     | RidgeLine of rawValues: float list
+    | Dumbbell of x2Values: float list
+    | BumpLine
+    | Sunburst of nodes: SunburstNode list
+    | StackedBar
+    | NormalizedStackedBar
+    | StripPlot
+    | HorizontalStripPlot
 
 type YAxisSide = YLeft | YRight
 
@@ -94,6 +112,7 @@ type Series =
         ErrorBars : ErrorBar option
         Tooltip : (float * float -> string) option
         YAxis : YAxisSide
+        Panel : (int * int) option
     }
 
 module Series =
@@ -113,6 +132,7 @@ module Series =
             ErrorBars = None
             Tooltip = None
             YAxis = YLeft
+            Panel = None
         }
 
     let scatter points =
@@ -228,6 +248,8 @@ module Series =
 
     let onRightAxis (series : Series) = { series with YAxis = YRight }
 
+    let withPanel (row : int) (col : int) (series : Series) = { series with Panel = Some (row, col) }
+
     let ofFunction kind (f: float -> float * float) tMin tMax samples =
         let points =
             if samples <= 1 then
@@ -319,6 +341,31 @@ module Series =
         let points = values |> List.map (fun v -> v, yBaseline)
         create (RidgeLine values) points
 
+    let dumbbell (triples : (float * float * float) list) =
+        let points = triples |> List.map (fun (y, x1, _) -> x1, y)
+        let x2Values = triples |> List.map (fun (_, _, x2) -> x2)
+        create (Dumbbell x2Values) points
+
+    let bumpLine points =
+        create BumpLine points
+
+    let sunburst (nodes : SunburstNode list) =
+        create (Sunburst nodes) []
+
+    let stackedBar points =
+        create StackedBar points
+
+    let normalizedStackedBar points =
+        create NormalizedStackedBar points
+
+    let stripPlot (xPosition : float) (values : float list) =
+        let points = values |> List.map (fun v -> xPosition, v)
+        create StripPlot points
+
+    let horizontalStrip (yPosition : float) (values : float list) =
+        let points = values |> List.map (fun v -> v, yPosition)
+        create HorizontalStripPlot points
+
     let withSliceLabels (labels : string list) (series : Series) =
         match series.Kind with
         | Pie _ -> { series with Kind = Pie (labels |> List.map Some) }
@@ -340,6 +387,12 @@ module Series =
         | Bar | Lollipop ->
             let xs, ys = series.Points |> List.unzip
             (List.min xs - 0.5, List.max xs + 0.5), (min 0.0 (List.min ys), List.max ys)
+        | StackedBar ->
+            let xs, ys = series.Points |> List.unzip
+            (List.min xs - 0.5, List.max xs + 0.5), (0.0, List.fold max 0.0 ys)
+        | NormalizedStackedBar ->
+            let xs, _ = series.Points |> List.unzip
+            (List.min xs - 0.5, List.max xs + 0.5), (0.0, 100.0)
         | HorizontalBar | HorizontalLollipop ->
             let xs, ys = series.Points |> List.unzip
             (min 0.0 (List.min xs), List.max xs), (List.min ys - 0.5, List.max ys + 0.5)
@@ -371,7 +424,20 @@ module Series =
             let xMin = if rawValues.IsEmpty then 0.0 else List.min rawValues
             let xMax = if rawValues.IsEmpty then 1.0 else List.max rawValues
             (xMin, xMax), (yBaseline, yBaseline + height)
-        | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ ->
+        | StripPlot ->
+            let xs, ys = series.Points |> List.unzip
+            let xPos = List.min xs
+            (xPos - 0.5, xPos + 0.5), (List.min ys, List.max ys)
+        | HorizontalStripPlot ->
+            let xs, ys = series.Points |> List.unzip
+            let yPos = List.min ys
+            (List.min xs, List.max xs), (yPos - 0.5, yPos + 0.5)
+        | Dumbbell x2Values ->
+            let x1s = series.Points |> List.map fst
+            let ys = series.Points |> List.map snd
+            let allX = x1s @ x2Values
+            (List.min allX, List.max allX), (List.min ys - 0.5, List.max ys + 0.5)
+        | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ ->
             (0.0, 1.0), (0.0, 1.0)
         | SegmentedLine ->
             let finite = series.Points |> List.filter (fun (x, y) -> not (Double.IsNaN x || Double.IsNaN y))

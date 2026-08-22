@@ -282,6 +282,90 @@ let examples =
             Description = "Fictional exam score distributions across five annual cohorts — ridgeline stacking shows the gradual improvement in scores from 2020 to 2024."
             Render = fun () -> GraphVG.toSvg RidgelineCharts.examScoreGraph
         }
+        {
+            FileName = "dumbbell-tutoring.html"
+            Title = "Dumbbell Chart"
+            Description = "Fictional pass rates by subject before and after a tutoring intervention — a horizontal line connects the two values at each row, dots mark each endpoint."
+            Render = fun () -> GraphVG.toSvg DumbbellCharts.tutoringGraph
+        }
+        {
+            FileName = "dumbbell-commute.html"
+            Title = "Dumbbell Chart (Dark)"
+            Description = "Fictional morning vs evening peak commute times by city district — the connector length encodes the magnitude of the peak-hour difference."
+            Render = fun () -> GraphVG.toSvg DumbbellCharts.commuteGraph
+        }
+        {
+            FileName = "bump-sales.html"
+            Title = "Bump Chart"
+            Description = "Fictional regional sales rankings across five quarters — smooth S-curves trace each region's rise and fall, with dots marking each ranked position."
+            Render = fun () -> GraphVG.toSvg BumpCharts.salesRankGraph
+        }
+        {
+            FileName = "bump-languages.html"
+            Title = "Bump Chart (Dark)"
+            Description = "Fictional programming language popularity rankings from 2019 to 2024 — S-curve interpolation emphasises the crossover moments between languages."
+            Render = fun () -> GraphVG.toSvg BumpCharts.langRankGraph
+        }
+        {
+            FileName = "sunburst-headcount.html"
+            Title = "Sunburst Diagram"
+            Description = "Fictional company headcount — root nodes form the inner ring (Engineering, Product, Marketing) and their teams form the outer ring, with arcs sized by headcount."
+            Render = fun () -> GraphVG.toSvg SunburstCharts.headcountGraph
+        }
+        {
+            FileName = "sunburst-energy.html"
+            Title = "Sunburst Diagram (Dark)"
+            Description = "Fictional energy production mix — Fossil, Renewable, and Nuclear form the inner ring; individual technologies (Coal, Solar, Wind, etc.) form the outer ring."
+            Render = fun () -> GraphVG.toSvg SunburstCharts.energyGraph
+        }
+        {
+            FileName = "stacked-bar-revenue.html"
+            Title = "Stacked Bar Chart"
+            Description = "Fictional quarterly revenue split across Software, Services, and Hardware — each bar shows total revenue with segment fill showing composition."
+            Render = fun () -> GraphVG.toSvg StackedBarCharts.revenueGraph
+        }
+        {
+            FileName = "stacked-bar-energy.html"
+            Title = "Normalized Stacked Bar"
+            Description = "Fictional energy mix by country normalized to 100% — shows the proportional share of Fossil, Nuclear, and Renewable sources across five countries."
+            Render = fun () -> GraphVG.toSvg StackedBarCharts.energyMixGraph
+        }
+        {
+            FileName = "strip-plot-reaction.html"
+            Title = "Strip Plot"
+            Description = "Fictional reaction-time measurements across three conditions — individual points jittered horizontally to reveal distribution shape without overlap."
+            Render = fun () -> GraphVG.toSvg StripPlotCharts.reactionTimeGraph
+        }
+        {
+            FileName = "strip-plot-overlay.html"
+            Title = "Strip Plot with Box Overlay"
+            Description = "Individual data points layered over a box plot — shows both the full distribution and the five-number summary in one view."
+            Render = fun () -> GraphVG.toSvg StripPlotCharts.overlaidGraph
+        }
+        {
+            FileName = "subplots-regional.html"
+            Title = "Subplots / Small Multiples"
+            Description = "Fictional regional sales across six months — four panels in a 2×2 grid, each with independent axes, showing North, South, East, and West trends."
+            Render = fun () -> GraphVG.toSvg SubplotCharts.regionalTrendsGraph
+        }
+        {
+            FileName = "subplots-mixed.html"
+            Title = "Subplots — Mixed Types (Dark)"
+            Description = "Three chart types rendered side by side in a 1×3 grid — scatter, bar, and line each occupy their own panel with independent scales."
+            Render = fun () -> GraphVG.toSvg SubplotCharts.mixedTypesGraph
+        }
+        {
+            FileName = "slope-satisfaction.html"
+            Title = "Slope Chart"
+            Description = "Fictional employee satisfaction scores before and after a workplace initiative — slope direction shows who improved and who didn't."
+            Render = fun () -> SlopeChart.toSvg SlopeCharts.satisfactionGraph
+        }
+        {
+            FileName = "slope-energy.html"
+            Title = "Slope Chart (Dark)"
+            Description = "Fictional renewable energy share by country in 2015 vs 2024 — the slope reveals which countries accelerated their transition most."
+            Render = fun () -> SlopeChart.toSvg SlopeCharts.energyRankGraph
+        }
     ]
 
 let galleryHtml pages =

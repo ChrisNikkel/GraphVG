@@ -19,6 +19,13 @@
     <Compile Include="BulletCharts.fs" />
     <Compile Include="HexbinCharts.fs" />
     <Compile Include="RidgelineCharts.fs" />
+    <Compile Include="DumbbellCharts.fs" />
+    <Compile Include="BumpCharts.fs" />
+    <Compile Include="SunburstCharts.fs" />
+    <Compile Include="StackedBarCharts.fs" />
+    <Compile Include="StripPlotCharts.fs" />
+    <Compile Include="SubplotCharts.fs" />
+    <Compile Include="SlopeCharts.fs" />
     <Compile Include="Example.fs" />
   </ItemGroup>
   <ItemGroup>
