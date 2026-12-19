@@ -43,7 +43,7 @@ dotnet run --project Examples/Example
 
 ## Coding Style
 
-- Follow repository conventions in `CLAUDE.md`.
+- Follow repository conventions in `AGENTS.md`.
 - Keep APIs pipeline-friendly (`create`, `with*`, `add*`, `to*`).
 - Prefer clear naming over abbreviations.
 
