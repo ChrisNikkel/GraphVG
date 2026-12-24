@@ -1896,6 +1896,16 @@ module TooltipTests =
         Assert.Contains("&lt;value&gt;", svg)
 
     [<Fact>]
+    let ``characters invalid in XML are removed from tooltip text`` () =
+        let graph =
+            Series.scatter [ 1.0, 1.0 ]
+            |> Series.withTooltip (fun _ -> "a\u0001b\uFFFF\tc \U0001F600")
+            |> Graph.createWithSeries
+        let svg = GraphVG.toSvg graph
+        Assert.Contains("<title>ab\tc \U0001F600</title>", svg)
+        System.Xml.Linq.XDocument.Parse svg |> ignore
+
+    [<Fact>]
     let ``pointer-events attribute is set on hit targets`` () =
         let graph =
             Series.scatter points
@@ -2627,3 +2637,239 @@ module PlotTests =
             let yLo, yHi = Plot.autoRange (lo, hi) expr
             Double.IsFinite yLo && Double.IsFinite yHi && yHi > yLo
         | Error _ -> false
+
+module PlotSafetyTests =
+
+    open System
+    open System.Threading.Tasks
+
+    let private parseOrFail input =
+        Plot.parse input |> Result.defaultWith failwith
+
+    /// Fails instead of hanging the suite when the operation does not finish.
+    let private withinSeconds (seconds : float) (operation : unit -> 'a) =
+        let work = Task.Run operation
+        Assert.True(work.Wait(TimeSpan.FromSeconds seconds), "operation did not finish in time")
+        work.Result
+
+    [<Theory>]
+    [<InlineData("9^9^9^9")>]
+    [<InlineData("(9^99999)^99999")>]
+    [<InlineData("(1/9)^(-9^9)")>]
+    [<InlineData("x^(9^9^9)")>]
+    [<InlineData("9^(999999999*x/x)")>]
+    [<InlineData("9^(1/(1/999999999))")>]
+    [<InlineData("sin(9^999999999)")>]
+    [<InlineData("sqrt(9^999999999)")>]
+    let ``parse rejects huge constants quickly`` (input : string) =
+        let result = withinSeconds 10.0 (fun () -> Plot.parse input)
+        Assert.True(Result.isError result)
+
+    [<Theory>]
+    [<InlineData("x^1000")>]
+    [<InlineData("(x + 1)^1000")>]
+    [<InlineData("2^(100*x)")>]
+    [<InlineData("2^(x^2/1000 + x/100 + 3)")>]
+    [<InlineData("1000000*x^12 - 10^300*x")>]
+    [<InlineData("exp(-x^2/2)/sqrt(2*pi)")>]
+    [<InlineData("e^x + 1e5")>]
+    let ``parse accepts ordinary expressions`` (input : string) =
+        Assert.True(Plot.parse input |> Result.isOk)
+
+    [<Fact>]
+    let ``parse accepts a long flat polynomial`` () =
+        let input = [ 1 .. 100 ] |> List.map (sprintf "x^%d") |> String.concat " + "
+        Assert.True(Plot.parse input |> Result.isOk)
+
+    [<Theory>]
+    [<InlineData("(", ")")>]
+    [<InlineData("sin(", ")")>]
+    [<InlineData("x^", "")>]
+    [<InlineData("-", "")>]
+    [<InlineData("1/", "")>]
+    [<InlineData("|", "|")>]
+    let ``parse rejects deep nesting without overflowing a small stack`` (opening : string, closing : string) =
+        for depth in [ 100; 250; 499; 100000 ] do
+            let input = String.replicate depth opening + "x" + String.replicate depth closing
+            let mutable rejected = false
+            let thread = Threading.Thread((fun () -> rejected <- Plot.parse input |> Result.isError), 512 * 1024)
+            thread.Start()
+            thread.Join()
+            Assert.True(rejected, sprintf "depth %d was accepted" depth)
+
+    [<Fact>]
+    let ``deepest accepted expression can be differentiated on a small stack`` () =
+        let input = String.replicate 60 "sin(" + "x" + String.replicate 60 ")"
+        let mutable finished = false
+        let work () =
+            let slope = parseOrFail input |> Plot.derivative
+            finished <- (Plot.toSeries (0.0, 1.0) 5 slope).Points.Length = 5
+        let thread = Threading.Thread(work, 512 * 1024)
+        thread.Start()
+        thread.Join()
+        Assert.True finished
+
+    [<Fact>]
+    let ``parse rejects variables other than x`` () =
+        match Plot.parse "x + y" with
+        | Error message -> Assert.Contains("'y'", message)
+        | Ok _ -> failwith "expected an error"
+
+    [<Fact>]
+    let ``roots finishes when tolerance is finer than float spacing`` () =
+        let found = withinSeconds 10.0 (fun () -> Plot.roots (1e12, 1e12 + 1e-3) (parseOrFail "x - 1000000000000.0004"))
+        Assert.All(found, fun root -> Assert.InRange(root, 1e12, 1e12 + 1e-3))
+
+    [<Fact>]
+    let ``autoRange finishes when tolerance is finer than float spacing`` () =
+        let low, high = withinSeconds 10.0 (fun () -> Plot.autoRange (1e12, 1e12 + 1e-3) (parseOrFail "(x - 1000000000000.0004)^2"))
+        Assert.True(Double.IsFinite low && Double.IsFinite high)
+
+    [<Fact>]
+    let ``roots and autoRange survive a pole at the midpoint`` () =
+        let expr = parseOrFail "1/x"
+        // 1000 samples over this domain land on odd integers, so bisection hits x = 0 exactly.
+        Assert.Empty(Plot.roots (-999.0, 999.0) expr)
+        let low, high = Plot.autoRange (-999.0, 999.0) (parseOrFail "1/x^2")
+        Assert.True(low <= high)
+
+module NonFiniteDataTests =
+
+    open System
+
+    let private bar x close =
+        {
+            X = x
+            Open = 1.0
+            High = 3.0
+            Low = 0.5
+            Close = close
+        }
+
+    let private pointSeries (bad : float) =
+        let points = [ 0.0, 1.0; 1.0, bad; 2.0, 3.0; bad, 2.0 ]
+        let triples = [ 0.0, 1.0, 2.0; 1.0, 2.0, bad; 2.0, bad, 4.0; 3.0, 2.0, 5.0 ]
+        let values = [ 1.0; 2.0; bad; 4.0; 7.0 ]
+        [
+            "scatter", Series.scatter points
+            "line", Series.line points
+            "stepLine", Series.stepLine points
+            "area", Series.area points
+            "stackedArea", Series.stackedArea points
+            "normalizedStackedArea", Series.normalizedStackedArea points
+            "streamgraph", Series.streamgraph points
+            "stackedBar", Series.stackedBar points
+            "normalizedStackedBar", Series.normalizedStackedBar points
+            "bar", Series.bar points
+            "horizontalBar", Series.horizontalBar points
+            "lollipop", Series.lollipop points
+            "horizontalLollipop", Series.horizontalLollipop points
+            "bumpLine", Series.bumpLine points
+            "waterfall", Series.waterfall points
+            "segmentedLine", Series.create SegmentedLine points
+            "hexbin", Series.hexbin 0.5 points
+            "bubble", Series.bubble triples
+            "heatmap", Series.heatmap triples
+            "band", Series.band triples
+            "dumbbell", Series.dumbbell triples
+            "candlestick", Series.candlestick [ bar 0.0 2.0; bar 1.0 bad; bar 2.0 1.5 ]
+            "stockBar", Series.stockBar [ bar 0.0 2.0; bar 1.0 bad; bar 2.0 1.5 ]
+            "histogram", Series.histogram values
+            "box", Series.box values
+            "violin", Series.violin values
+            "ridgeLine", Series.ridgeLine 0.0 values
+            "stripPlot", Series.stripPlot 1.0 values
+            "horizontalStrip", Series.horizontalStrip 1.0 values
+            "pie", Series.pie values
+            "funnel", Series.funnel [ "a", 3.0; "b", bad; "c", 1.0 ]
+            "treemap", Series.treemap [ "a", 3.0; "b", bad; "c", 1.0 ]
+        ]
+
+    let private assertFinite (name : string) (svg : string) =
+        for token in [ "NaN"; "Infinity"; "∞" ] do
+            Assert.False(svg.Contains token, sprintf "%s output contains %s" name token)
+
+    [<Fact>]
+    let ``no series kind writes non-finite numbers to the SVG`` () =
+        for bad in [ nan; infinity; -infinity ] do
+            for name, series in pointSeries bad do
+                let withTooltip = series |> Series.withTooltip (fun _ -> "tip")
+                Graph.createWithSeries withTooltip |> GraphVG.toSvg |> assertFinite name
+                Graph.create [ withTooltip ] (0.0, 5.0) (0.0, 5.0) |> GraphVG.toSvg |> assertFinite name
+
+    [<Fact>]
+    let ``series with only non-finite points still renders`` () =
+        for kind in [ Line; Scatter; SegmentedLine; Bar; Area ] do
+            Series.create kind [ nan, nan; infinity, 1.0 ]
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+            |> assertFinite (string kind)
+
+    [<Fact>]
+    let ``values paired with a dropped point are dropped with it`` () =
+        let series =
+            Series.scatter [ 0.0, 1.0; 1.0, nan; 2.0, 3.0 ]
+            |> Series.withErrorBars (Symmetric [ 0.1; 0.2; 0.3 ])
+            |> Result.defaultWith failwith
+        let graph = Graph.createWithSeries series
+        Assert.Equal<(float * float) list>([ 0.0, 1.0; 2.0, 3.0 ], graph.Series.[0].Points)
+        Assert.Equal(Some (Symmetric [ 0.1; 0.3 ]), graph.Series.[0].ErrorBars)
+
+    [<Fact>]
+    let ``stacked series stay aligned when one has a non-finite value`` () =
+        Graph.createWithSeries (Series.stackedArea [ 0.0, 1.0; 1.0, 2.0; 2.0, 3.0 ])
+        |> Graph.addSeries (Series.stackedArea [ 0.0, 1.0; 1.0, nan; 2.0, 3.0 ])
+        |> GraphVG.toSvg
+        |> assertFinite "stackedArea"
+
+module TextEscapingTests =
+
+    let private hostile = "</text><script>alert(1)</script> Q1 & Q2\u0001"
+    let private points = [ 0.0, 1.0; 1.0, 2.0 ]
+
+    let private charts : (string * string) list =
+        let graph = Graph.createWithSeries (Series.line points |> Series.withLabel hostile)
+        let ofSeries series = Graph.createWithSeries series |> GraphVG.toSvg
+        let range : BulletRange =
+            {
+                Threshold = 5.0
+                Label = Some hostile
+            }
+        let bullet : BulletData =
+            {
+                Label = Some hostile
+                Actual = 3.0
+                Target = 4.0
+                Ranges = [ range ]
+            }
+        let node : SunburstNode =
+            {
+                Label = hostile
+                Value = 1.0
+                Parent = None
+            }
+        [
+            "title", graph |> Graph.withTitle hostile |> GraphVG.toSvg
+            "html", graph |> Graph.withTitle hostile |> GraphVG.toHtml
+            "legend", graph |> Graph.withLegend (Legend.create LegendRight) |> GraphVG.toSvg
+            "annotation", graph |> Graph.addAnnotation (Annotation.Text (0.5, 1.5, hostile)) |> GraphVG.toSvg
+            "ticks", { graph with XAxis = graph.XAxis |> Option.map (Axis.withTickFormat (fun _ -> hostile)) } |> GraphVG.toSvg
+            "tooltip", Series.scatter points |> Series.withTooltip (fun _ -> hostile) |> ofSeries
+            "funnel", Series.funnel [ hostile, 2.0; "b", 1.0 ] |> ofSeries
+            "treemap", Series.treemap [ hostile, 2.0; "b", 1.0 ] |> ofSeries
+            "bullet", Series.bullet [ bullet ] |> ofSeries
+            "sunburst", Series.sunburst [ node ] |> ofSeries
+            "pie", PieChart.create [ hostile, 2.0; "b", 1.0 ] |> PieChart.withTitle hostile |> PieChart.toSvg
+            "radar", RadarChart.create [ { Axes = [ hostile; "b"; "c" ]; Values = [ 1.0; 2.0; 3.0 ] } ] |> RadarChart.withTitle hostile |> RadarChart.toSvg
+            "slope", SlopeChart.create [ { Label = hostile; Left = 1.0; Right = 2.0 } ] |> SlopeChart.withLeftLabel hostile |> SlopeChart.toSvg
+            "parallelSets", Series.parallelSets [ hostile; "b" ] [ [ hostile; "c" ], 1.0 ] |> ofSeries
+        ]
+
+    [<Fact>]
+    let ``untrusted text is escaped exactly once wherever it appears`` () =
+        for name, output in charts do
+            Assert.False(output.Contains "<script", name + " contains a live script tag")
+            Assert.False(output.Contains "\u0001", name + " contains a control character")
+            Assert.False(output.Contains "&amp;amp;" || output.Contains "&amp;lt;", name + " is escaped twice")
+            Assert.True(output.Contains "&lt;script&gt;alert(1)&lt;/script&gt; Q1 &amp; Q2", name + " does not show the text")
+            if name <> "html" then System.Xml.Linq.XDocument.Parse output |> ignore

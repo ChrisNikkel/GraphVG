@@ -24,18 +24,27 @@ module Plot =
 
     let private bisect (f : float -> float) (lo : float) (hi : float) (tol : float) =
         let rec loop lo hi =
-            let mid = (lo + hi) / 2.0
-            if hi - lo < tol then mid
-            elif sign (f lo) = sign (f mid) then loop mid hi
-            else loop lo mid
+            let mid = lo / 2.0 + hi / 2.0
+            // The tolerance can be finer than float spacing; stop once the midpoint cannot advance.
+            if hi - lo < tol || not (lo < mid && mid < hi) then mid
+            else
+                let yLo, yMid = f lo, f mid
+                if Double.IsNaN yLo || Double.IsNaN yMid then mid
+                elif sign yLo = sign yMid then loop mid hi
+                else loop lo mid
         loop lo hi
 
     // ── Public API ────────────────────────────────────────────────────────────
 
     /// Parse an infix expression string into a PlotExpr.
-    /// The only variable is "x". Returns Error with a message for invalid input.
+    /// The only variable is "x". Returns Error with a message for invalid input, and for input
+    /// that is too long, too deeply nested, or contains constants too large to compute safely.
     let parse (input : string) : Result<PlotExpr, string> =
-        try Ok (PlotExpr (Infix.parseOrThrow input))
+        try
+            ExpressionLimits.checkText input
+            |> Result.bind Infix.parseVisual
+            |> Result.bind ExpressionLimits.checkExpression
+            |> Result.map (VisualExpression.toExpression >> PlotExpr)
         with ex -> Error ex.Message
 
     /// Compute the symbolic derivative d/dx.
@@ -111,5 +120,6 @@ module Plot =
         |> List.pairwise
         |> List.choose (fun ((x1, y1), (x2, y2)) ->
             if Double.IsFinite y1 && Double.IsFinite y2 && sign y1 <> sign y2 then
-                Some (bisect (evalAt expr) x1 x2 tol)
+                let root = bisect (evalAt expr) x1 x2 tol
+                if Double.IsFinite (evalAt expr root) then Some root else None
             else None)

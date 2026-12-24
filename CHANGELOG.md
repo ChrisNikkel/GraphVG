@@ -4,6 +4,20 @@ All notable changes to GraphVG will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+- `Plot.parse` now returns `Error` for expressions that could hang or crash the process: longer than 1000 characters, nested more than 64 levels deep, or containing constants too large to compute (e.g. `9^9^9^9`)
+- `Plot.roots` and `Plot.autoRange` no longer loop forever on narrow domains at large magnitudes
+- Titles, labels, legends, and annotations are now XML-escaped (via SharpVG 1.1.0), closing a script-injection hole when rendering untrusted text. **Behavior change:** pass plain text; pre-escaped entities such as `&amp;` are now shown literally
+- Characters that XML forbids are removed from the output, so they can no longer make the SVG invalid
+
+### Changed
+- Requires SharpVG 1.1.0 (previously 0.1.0)
+- `Plot.parse` now returns `Error` for variables other than `x`; previously these parsed and then threw when sampled
+
+### Fixed
+- `Plot.roots` and `Plot.autoRange` no longer throw when bisection lands on an undefined value, and `Plot.roots` no longer reports such a point as a root (e.g. `1/x` when the midpoint is exactly 0)
+- NaN and infinite data points no longer corrupt the axes or reach the SVG: they are skipped, treated as zero in stacked, pie, funnel, and treemap series, and drawn as a break in `SegmentedLine`
+
 ## [0.1.1] - 2026-08-22
 
 ### Changed

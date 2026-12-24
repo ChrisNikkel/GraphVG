@@ -117,6 +117,11 @@ type Series =
 
 module Series =
 
+    let private isFinitePoint (x : float, y : float) = Double.IsFinite x && Double.IsFinite y
+
+    let private isFiniteBar (bar : PriceBar) =
+        [ bar.X; bar.Open; bar.High; bar.Low; bar.Close ] |> List.forall Double.IsFinite
+
     let create kind points =
         {
             Points = points
@@ -268,7 +273,8 @@ module Series =
     let private defaultBinCount (values : float list) =
         max 5 (int (System.Math.Ceiling(1.0 + System.Math.Log(float values.Length, 2.0))))
 
-    let histogramWithBins (binCount : int) (values : float list) =
+    let histogramWithBins (binCount : int) (rawValues : float list) =
+        let values = rawValues |> List.filter Double.IsFinite
         let sorted = List.sort values
         let minimum = List.head sorted
         let maximum = List.last sorted
@@ -288,7 +294,7 @@ module Series =
     // ── Box plot / Violin (shared summary) ────────────────────────────────────
 
     let private boxSummaryPoints (position : float) (values : float list) =
-        let sorted = values |> List.sort |> Array.ofList
+        let sorted = values |> List.filter Double.IsFinite |> List.sort |> Array.ofList
         let n = Array.length sorted
         let percentile p =
             let idx = p * float (n - 1)
@@ -371,12 +377,75 @@ module Series =
         | Pie _ -> { series with Kind = Pie (labels |> List.map Some) }
         | _ -> series
 
+    // ── Non-finite data ───────────────────────────────────────────────────────
+
+    /// Removes NaN and infinite data so one bad value cannot corrupt the scales or the SVG.
+    /// Values paired with a point are removed with it. Kinds that match points by index across
+    /// series or labels keep the point and treat its value as zero. SegmentedLine gets a break.
+    let internal withoutNonFinite (series : Series) =
+        let pairedValues =
+            match series.Kind with
+            | Bubble values | Heatmap values | Band values | Dumbbell values when values.Length = series.Points.Length -> Some values
+            | _ -> None
+        let keep =
+            match pairedValues with
+            | Some values -> List.map2 (fun point value -> isFinitePoint point && Double.IsFinite value) series.Points values
+            | None -> series.Points |> List.map isFinitePoint
+        let kept values =
+            if List.length values = keep.Length then
+                List.zip keep values |> List.filter fst |> List.map snd
+            else values
+        let finiteOrZero value = if Double.IsFinite value then value else 0.0
+        match series.Kind with
+        | Candlestick bars ->
+            let finiteBars = bars |> List.filter isFiniteBar
+            { series with
+                Kind = Candlestick finiteBars
+                Points = finiteBars |> List.map (fun b -> b.X, b.Close) }
+        | StockBar bars ->
+            let finiteBars = bars |> List.filter isFiniteBar
+            { series with
+                Kind = StockBar finiteBars
+                Points = finiteBars |> List.map (fun b -> b.X, b.Close) }
+        | _ when List.forall id keep ->
+            match series.Kind with
+            | Violin values -> { series with Kind = Violin (values |> List.filter Double.IsFinite) }
+            | _ -> series
+        | SegmentedLine ->
+            { series with Points = series.Points |> List.map (fun point -> if isFinitePoint point then point else (nan, nan)) }
+        | StackedArea | NormalizedStackedArea | Streamgraph | StackedBar | NormalizedStackedBar | Pie _ | Funnel _ | Treemap _ ->
+            { series with Points = series.Points |> List.map (fun (x, y) -> finiteOrZero x, finiteOrZero y) }
+        | kind ->
+            let finiteKind =
+                match kind with
+                | Bubble values -> Bubble (kept values)
+                | Heatmap values -> Heatmap (kept values)
+                | Band values -> Band (kept values)
+                | Dumbbell values -> Dumbbell (kept values)
+                | RidgeLine values -> RidgeLine (values |> List.filter Double.IsFinite)
+                | Violin values -> Violin (values |> List.filter Double.IsFinite)
+                | other -> other
+            let finiteErrors =
+                series.ErrorBars
+                |> Option.map (fun errorBar ->
+                    match errorBar with
+                    | Symmetric errors -> Symmetric (kept errors)
+                    | Asymmetric (lows, highs) -> Asymmetric (kept lows, kept highs))
+            { series with
+                Points = kept series.Points
+                Kind = finiteKind
+                ErrorBars = finiteErrors }
+
     // ── Bounds ────────────────────────────────────────────────────────────────
 
     /// Data-aware bounds for auto-scaling. Histogram extends x domain to cover
     /// the right edge of the last bin; Box gives a unit x span around the position.
     let bounds (series : Series) =
         match series.Kind with
+        | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ ->
+            (0.0, 1.0), (0.0, 1.0)
+        | _ when not (series.Points |> List.exists isFinitePoint) ->
+            (0.0, 1.0), (0.0, 1.0)
         | Histogram binWidth ->
             let xs, ys = series.Points |> List.unzip
             (List.min xs, List.max xs + binWidth), (0.0, List.fold max 0.0 ys)
@@ -437,8 +506,6 @@ module Series =
             let ys = series.Points |> List.map snd
             let allX = x1s @ x2Values
             (List.min allX, List.max allX), (List.min ys - 0.5, List.max ys + 0.5)
-        | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ ->
-            (0.0, 1.0), (0.0, 1.0)
         | SegmentedLine ->
             let finite = series.Points |> List.filter (fun (x, y) -> not (Double.IsNaN x || Double.IsNaN y))
             let xs, ys = finite |> List.unzip

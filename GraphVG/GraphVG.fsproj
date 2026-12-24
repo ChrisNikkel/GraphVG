@@ -30,8 +30,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="CommonMath.fs" />
+    <Compile Include="XmlText.fs" />
     <Compile Include="Scale.fs" />
     <Compile Include="Series.fs" />
+    <Compile Include="ExpressionLimits.fs" />
     <Compile Include="Plot.fs" />
     <Compile Include="Theme.fs" />
     <Compile Include="Axis.fs" />
@@ -45,7 +47,7 @@
     <Compile Include="SlopeChart.fs" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="SharpVG" Version="0.1.0" />
+    <PackageReference Include="SharpVG" Version="1.1.0" />
     <PackageReference Include="MathNet.Symbolics" Version="0.25.0" />
   </ItemGroup>
 </Project>

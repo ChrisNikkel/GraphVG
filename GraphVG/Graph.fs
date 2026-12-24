@@ -88,7 +88,8 @@ module Graph =
 
     // ── Constructors ────────────────────────────────────────────────────────────
 
-    let create (series : Series list) domain range =
+    let create (seriesList : Series list) domain range =
+        let series = seriesList |> List.map Series.withoutNonFinite
         let xScale, yScale = buildScales domain range
         let xAxis, yAxis = defaultAxes xScale yScale
         {
@@ -110,7 +111,8 @@ module Graph =
             Layout = SubplotLayout.Single
         }
 
-    let createWithSeries (series : Series) =
+    let createWithSeries (rawSeries : Series) =
+        let series = Series.withoutNonFinite rawSeries
         let policy =
             match series.Kind with
             | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar -> IncludeZero
@@ -188,7 +190,7 @@ module Graph =
     // ── Builders ────────────────────────────────────────────────────────────────
 
     let addSeries series graph =
-        { graph with Series = graph.Series @ [ series ] } |> recalcBounds
+        { graph with Series = graph.Series @ [ Series.withoutNonFinite series ] } |> recalcBounds
 
     let withDomainPolicy policy graph =
         { graph with DomainPolicy = policy } |> recalcBounds

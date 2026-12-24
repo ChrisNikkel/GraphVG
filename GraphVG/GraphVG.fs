@@ -6,9 +6,6 @@ open Layout
 
 module GraphVG =
 
-    let private escapeXml (s : string) =
-        s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;")
-
     let private tooltipHitTargets (graph : Graph) : Element list =
         let cs = Graph.canvasSizeOf graph
         let toSvgCoord = Graph.toScaledSvgCoordinates graph
@@ -18,16 +15,19 @@ module GraphVG =
             | None -> []
             | Some tooltipFn ->
                 series.Points
+                |> List.filter (fun (x, y) -> System.Double.IsFinite x && System.Double.IsFinite y)
                 |> List.map (fun (x, y) ->
                     let svgX, svgY = toSvgCoord (x, y)
                     let text = tooltipFn (x, y)
                     let hitStyle = Style.empty |> Style.withFillOpacity 0.0
-                    let el = Circle.create (Point.ofFloats (svgX, svgY)) (Length.ofFloat (cs * 0.008)) |> Element.createWithStyle hitStyle
-                    { el with
-                        BaseTag =
-                            el.BaseTag
-                            |> Tag.insertAttribute (Attribute.createXML "pointer-events" "all")
-                            |> Tag.addBody ("<title>" + escapeXml text + "</title>") }))
+                    let circle = Circle.create (Point.ofFloats (svgX, svgY)) (Length.ofFloat (cs * 0.008))
+                    let content =
+                        circle
+                        |> Circle.toTag
+                        |> Tag.insertAttribute (Attribute.createXML "pointer-events" "all")
+                        |> Tag.addBody ("<title>" + Tag.escapeText text + "</title>")
+                        |> TagContent
+                    { Element.createWithStyle hitStyle circle with Content = content }))
 
     let private buildSingleSvg (graph : Graph) =
         let cs = Graph.canvasSizeOf graph
@@ -179,11 +179,11 @@ module GraphVG =
 
     /// Returns a raw SVG string.
     let toSvg (graph : Graph) : string =
-        buildSvg graph |> Svg.toString
+        buildSvg graph |> Svg.toString |> XmlText.removeInvalidCharacters
 
     /// Returns a full HTML page with the graph centered and fit to the viewport.
     let toHtml (graph : Graph) : string =
-        let svgContent = buildSvg graph |> Svg.toString
+        let svgContent = buildSvg graph |> Svg.toString |> XmlText.removeInvalidCharacters
         let css = "html,body{margin:0;height:100%;}body{display:flex;align-items:center;justify-content:center;background:#f5f5f5;}svg{width:100vmin;height:100vmin;}"
         "<!DOCTYPE html>\n<html>\n<head>\n<title>GraphVG</title>\n<style>" + css + "</style>\n</head>\n<body>\n" + svgContent + "\n</body>\n</html>\n"
 

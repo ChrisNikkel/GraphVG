@@ -206,9 +206,9 @@ module PieChart =
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
 
     let toSvg (chart : PieChart) =
-        buildSvg chart |> Svg.toString
+        buildSvg chart |> Svg.toString |> XmlText.removeInvalidCharacters
 
     let toHtml (chart : PieChart) =
-        let svgContent = buildSvg chart |> Svg.toString
+        let svgContent = buildSvg chart |> Svg.toString |> XmlText.removeInvalidCharacters
         let css = "html,body{margin:0;height:100%;}body{display:flex;align-items:center;justify-content:center;background:#f5f5f5;}svg{width:100vmin;height:100vmin;}"
         "<!DOCTYPE html>\n<html>\n<head>\n<title>GraphVG</title>\n<style>" + css + "</style>\n</head>\n<body>\n" + svgContent + "\n</body>\n</html>\n"
