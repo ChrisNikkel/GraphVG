@@ -365,9 +365,9 @@ module AxisTests =
     // Builders
 
     [<Fact>]
-    let ``create defaults to 5 ticks and no label`` () =
+    let ``create defaults to round ticks and no label`` () =
         let axis = Axis.create Bottom xScale
-        Assert.Equal(TickCount 5, axis.Ticks)
+        Assert.Equal(RoundTicks 5, axis.Ticks)
         Assert.Equal(None, axis.Label)
 
     [<Fact>]
@@ -2638,6 +2638,29 @@ module PlotTests =
             Double.IsFinite yLo && Double.IsFinite yHi && yHi > yLo
         | Error _ -> false
 
+module PlotPrecedenceTests =
+
+    let private valueAt (x : float) (input : string) =
+        let expr = Plot.parse input |> Result.defaultWith failwith
+        snd (Plot.toSeries (x, x) 2 expr).Points.[0]
+
+    [<Theory>]
+    [<InlineData("-x^2", -9.0)>]
+    [<InlineData("(-x)^2", 9.0)>]
+    [<InlineData("5 - x^2", -4.0)>]
+    [<InlineData("5 + -x^2", -4.0)>]
+    [<InlineData("2*-x^2", -18.0)>]
+    [<InlineData("-x^2/3", -3.0)>]
+    [<InlineData("-2^x", -8.0)>]
+    [<InlineData("--x^2", 9.0)>]
+    [<InlineData("x^-1", 0.3333333333)>]
+    [<InlineData("2^-x^2", 0.001953125)>]
+    [<InlineData("-(x+1)^2", -16.0)>]
+    [<InlineData("exp(-x^2)", 0.0001234098)>]
+    [<InlineData("sqrt(-x^2+25)", 4.0)>]
+    let ``a leading minus applies after the power`` (input : string, expected : float) =
+        Assert.Equal(expected, valueAt 3.0 input, 8)
+
 module PlotSafetyTests =
 
     open System
@@ -2873,3 +2896,134 @@ module TextEscapingTests =
             Assert.False(output.Contains "&amp;amp;" || output.Contains "&amp;lt;", name + " is escaped twice")
             Assert.True(output.Contains "&lt;script&gt;alert(1)&lt;/script&gt; Q1 &amp; Q2", name + " does not show the text")
             if name <> "html" then System.Xml.Linq.XDocument.Parse output |> ignore
+
+module RoundTickTests =
+
+    open System
+    open FsCheck
+
+    let private ticksFor lower upper target = Scale.roundTicks (Scale.linear (lower, upper) (0.0, 1000.0)) target
+
+    [<Fact>]
+    let ``ticks land on round values inside a padded domain`` () =
+        Assert.Equal<float list>([ 0.0; 10.0; 20.0; 30.0; 40.0 ], ticksFor 0.0 49.5 5)
+        Assert.Equal<float list>([ -20.0; 0.0; 20.0; 40.0 ], ticksFor -30.5 45.2 5)
+
+    [<Fact>]
+    let ``fractional ticks carry no floating-point noise`` () =
+        Assert.Equal<float list>([ 0.0; 0.1; 0.2; 0.3; 0.4 ], ticksFor 0.0 0.45 5)
+
+    [<Fact>]
+    let ``a zero-width domain gives one tick`` () =
+        Assert.Equal<float list>([ 3.0 ], ticksFor 3.0 3.0 5)
+
+    [<Fact>]
+    let ``log scales keep their power ticks`` () =
+        let scale = Scale.log (1.0, 1000.0) (0.0, 1000.0) 10.0
+        Assert.Equal<float list>(Scale.ticks scale 5, Scale.roundTicks scale 5)
+
+    [<Property>]
+    let ``ticks stay inside the domain, increase, and stay near the target`` (start : NormalFloat) (width : NormalFloat) (n : PositiveInt) =
+        // Normalized so the span is always representable at the domain's magnitude.
+        let lower = max -1e6 (min 1e6 start.Get)
+        let span = 0.01 + min 1e6 (abs width.Get)
+        let upper = lower + span
+        let target = 2 + n.Get % 20
+        let ticks = ticksFor lower upper target
+        let tolerance = span * 1e-6
+        ticks |> List.forall (fun t -> t >= lower - tolerance && t <= upper + tolerance)
+        && ticks |> List.pairwise |> List.forall (fun (a, b) -> a < b)
+        && ticks.Length >= 1
+        && ticks.Length <= 2 * target + 2
+
+module CanvasScalingTests =
+
+    open System
+    open System.Text.RegularExpressions
+
+    let private values (pattern : string) (svg : string) =
+        Regex.Matches(svg, pattern) |> Seq.map (fun m -> m.Groups.[1].Value) |> List.ofSeq
+
+    [<Fact>]
+    let ``annotation regions are translucent`` () =
+        let svg =
+            Graph.createWithSeries (Series.line [ 0.0, 0.0; 10.0, 10.0 ])
+            |> Graph.addAnnotation (Annotation.Rect(2.0, 2.0, 3.0, 3.0))
+            |> GraphVG.toSvg
+        let region = values "(<rect[^>]*>)" svg |> List.last
+        Assert.Contains("fill-opacity=\"0.15\"", region)
+
+    [<Fact>]
+    let ``points are the same size in every subplot`` () =
+        let series = [ for column in 0 .. 2 -> Series.scatter [ 0.0, 0.0; 1.0, 1.0 ] |> Series.withPointRadius 5.0 |> Series.withPanel 0 column ]
+        let svg =
+            series.Tail
+            |> List.fold (fun graph s -> Graph.addSeries s graph) (Graph.createWithSeries series.Head)
+            |> Graph.withLayout (Grid(1, 3))
+            |> GraphVG.toSvg
+        Assert.Equal<string list>([ "5" ], values "<circle[^>]* r=\"([^\"]*)\"" svg |> List.distinct)
+
+    [<Fact>]
+    let ``subplot grid lines stay inside their panel`` () =
+        let svg =
+            Graph.createWithSeries (Series.scatter [ 1.0, 1.0; 2.0, 2.0 ] |> Series.withPanel 0 1)
+            |> Graph.withLayout (Grid(1, 2))
+            |> Graph.withTheme Theme.light
+            |> GraphVG.toSvg
+        let separatorX = 500.0
+        let horizontalStarts =
+            Regex.Matches(svg, "<line[^>]*x1=\"([^\"]*)\" y1=\"([^\"]*)\" x2=\"([^\"]*)\" y2=\"([^\"]*)\"")
+            |> Seq.filter (fun m -> m.Groups.[2].Value = m.Groups.[4].Value)
+            |> Seq.map (fun m -> float m.Groups.[1].Value)
+            |> List.ofSeq
+        Assert.NotEmpty horizontalStarts
+        Assert.All(horizontalStarts, fun x -> Assert.True(x >= separatorX))
+
+    let private sizes graph =
+        GraphVG.toSvg graph
+        |> values "(?:stroke-width|font-size)=\"([^\"]*)\""
+        |> List.map float
+        |> List.distinct
+        |> List.sort
+
+    let private titled maximum =
+        Graph.createWithSeries (Series.line [ 0.0, 0.0; 10.0, maximum ])
+        |> Graph.withTheme Theme.light
+        |> Graph.withTitle "Title"
+
+    [<Theory>]
+    [<InlineData(8e5)>]
+    [<InlineData(8e9)>]
+    [<InlineData(8e-6)>]
+    let ``line widths and text sizes do not depend on the data range`` (maximum : float) =
+        Assert.Equal<float list>(sizes (titled 8.0), sizes (titled maximum))
+
+    [<Fact>]
+    let ``pens and title grow with a larger custom canvas`` () =
+        let graph = titled 8.0
+        let xScale = Scale.linear (Scale.domain graph.XScale) (0.0, 3000.0)
+        let yScale = Scale.linear (Scale.domain graph.YScale) (3000.0, 0.0)
+        let large =
+            graph
+            |> Graph.withXScale xScale
+            |> Graph.withYScale yScale
+            |> Graph.withAxes (Some (Axis.create Bottom xScale), Some (Axis.create Left yScale))
+        Assert.Equal<float list>(sizes graph |> List.map (fun size -> size * 3.0), sizes large)
+
+    [<Fact>]
+    let ``negative stacked bars stack below zero and stay on the canvas`` () =
+        let graph =
+            Graph.createWithSeries (Series.stackedBar [ 1.0, 5.0; 2.0, -3.0 ])
+            |> Graph.addSeries (Series.stackedBar [ 1.0, 2.0; 2.0, -4.0 ])
+        let lowest, highest = Scale.domain graph.YScale
+        Assert.True(lowest <= -7.0 && highest >= 7.0)
+        let bars =
+            Regex.Matches(GraphVG.toSvg graph, "<rect[^>]* y=\"([^\"]*)\" width=\"[^\"]*\" height=\"([^\"]*)\"")
+            |> Seq.map (fun m -> float m.Groups.[1].Value, float m.Groups.[2].Value)
+            |> Seq.tail
+            |> List.ofSeq
+        Assert.Equal(4, bars.Length)
+        Assert.All(bars, fun (y, height) -> Assert.True(y >= 0.0 && y + height <= 1000.0))
+        // The two negative bars meet end to end instead of overlapping.
+        let (firstY, firstHeight), (secondY, _) = bars.[1], bars.[3]
+        Assert.InRange(secondY, firstY + firstHeight - 0.01, firstY + firstHeight + 0.01)

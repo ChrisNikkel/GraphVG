@@ -15,16 +15,24 @@ All notable changes to GraphVG will be documented in this file.
 ### Changed
 - Requires SharpVG 1.1.1 (previously 0.1.0), which has breaking API changes for code that also uses SharpVG directly
 - The `Layout` module is now internal; use `LayoutSpacing` and `Graph.withLayoutSpacing` to control spacing
+- Axes now default to round tick values such as 10, 20, 30; `Axis.withTicks` still gives an exact number of evenly spaced ticks
+- The canvas is always 1000 units, whatever the data range. `CommonMath.adaptiveCanvasSize` is removed
 - The NuGet page has its own README with an example and the list of chart types
 - `Plot.parse` now returns `Error` for variables other than `x`; previously these parsed and then threw when sampled
 
 ### Added
+- `Axis.withRoundTicks` and `Scale.roundTicks`: round ticks with a target count
 - Symbol package (`.snupkg`) with Source Link, so debuggers can step into GraphVG source
 
 ### Fixed
 - The package now requires `FSharp.Core` 8.0.100 or later, so it works with the default setup on the .NET 8 and 9 SDKs
 - `dotnet pack` now always rebuilds first instead of sometimes packaging an outdated DLL
 - The README example compiles again
+- `Plot.parse` reads `-x^2` as `-(x^2)`, the standard meaning, instead of `(-x)^2`; `exp(-x^2)` now draws a bell curve
+- `Annotation.Rect` is a translucent region instead of a solid black box
+- Grid lines, titles, and labels no longer shrink or vanish when values reach the millions
+- Subplots draw points and text at one size in every panel, and grid lines stay inside their panel
+- Stacked bars with negative values stack below zero and stay on the chart
 - `Plot.roots` and `Plot.autoRange` no longer throw when bisection lands on an undefined value, and `Plot.roots` no longer reports such a point as a root (e.g. `1/x` when the midpoint is exactly 0)
 - NaN and infinite data points no longer corrupt the axes or reach the SVG: they are skipped, treated as zero in stacked, pie, funnel, and treemap series, and drawn as a break in `SegmentedLine`
 

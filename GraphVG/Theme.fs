@@ -60,6 +60,18 @@ module Theme =
     let withDownColor color theme =
         { theme with DownColor = color }
 
+    /// Scales pen widths to a canvas larger than the default, so lines keep their apparent width.
+    let internal scalePens factor theme =
+        let scalePen (pen : Pen) =
+            match pen.Width with
+            | UserSpace width -> pen |> Pen.withWidth (Length.ofFloat (width * factor))
+            | Pixels width -> pen |> Pen.withWidth (Length.ofFloat (float width * factor))
+            | _ -> pen
+        { theme with
+            Pens = theme.Pens |> List.map scalePen
+            AxisPen = scalePen theme.AxisPen
+            GridPen = theme.GridPen |> Option.map scalePen }
+
     let penForSeries index theme =
         theme.Pens.[index % theme.Pens.Length]
 

@@ -28,6 +28,7 @@ module Annotation =
     let toElements (toSvgCoord : float * float -> float * float) (axisPen : Pen) (fontSize : float) (annotations : Annotation list) =
         let strokeStyle = Style.createWithPen axisPen
         let fillStyle = Style.empty |> Style.withFillPen axisPen
+        let regionStyle = strokeStyle |> Style.withFillPen axisPen |> Style.withFillOpacity 0.15
         annotations
         |> List.map (fun annotation ->
             match annotation with
@@ -47,4 +48,4 @@ module Annotation =
                 Rect.create
                     (Point.ofFloats (svgX, svgY))
                     (Area.ofFloats (svgX2 - svgX, svgY2 - svgY))
-                |> Element.createWithStyle strokeStyle)
+                |> Element.createWithStyle regionStyle)

@@ -50,3 +50,27 @@ module Scale =
             let lo = int (Math.Ceiling(logBase domainMin - epsilon))
             let hi = int (Math.Floor(logBase domainMax + epsilon))
             [ for i in lo .. hi -> Math.Pow(base', float i) ]
+
+    /// Ticks at round values (1, 2, or 5 times a power of ten) inside the domain.
+    /// The count is a target: the result usually has a few more or fewer. Log scales tick at powers.
+    let roundTicks scale count =
+        match scale with
+        | Log _ -> ticks scale count
+        | Linear((first, last), _) ->
+            let domainMin, domainMax = min first last, max first last
+            let roughStep = (domainMax - domainMin) / float (max 1 count)
+            if not (Double.IsFinite roughStep) || roughStep <= 0.0 then [ first ]
+            else
+                let magnitude = Math.Pow(10.0, Math.Floor(Math.Log10 roughStep))
+                let multiple =
+                    match roughStep / magnitude with
+                    | ratio when ratio >= sqrt 50.0 -> 10.0
+                    | ratio when ratio >= sqrt 10.0 -> 5.0
+                    | ratio when ratio >= sqrt 2.0 -> 2.0
+                    | _ -> 1.0
+                let step = multiple * magnitude
+                let lowest = Math.Ceiling(domainMin / step - epsilon)
+                let highest = Math.Floor(domainMax / step + epsilon)
+                // Rounding removes noise such as 0.30000000000000004.
+                let decimals = Math.Clamp(1 - int (Math.Floor(Math.Log10 step)), 0, 15)
+                [ for index in 0 .. int (highest - lowest) -> Math.Round((lowest + float index) * step, decimals) ]

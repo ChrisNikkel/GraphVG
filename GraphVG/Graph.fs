@@ -59,11 +59,9 @@ module Graph =
         (domainMin, domainMax), (rangeMin, rangeMax)
 
     let private buildScales domain range =
-        let xSpan = abs (snd domain - fst domain)
-        let ySpan = abs (snd range - fst range)
-        let cs = adaptiveCanvasSize xSpan ySpan
-        Scale.linear domain (0.0, cs),
-        Scale.linear range (cs, 0.0)
+        // Fixed for any data range: browsers cap font sizes, so text shrinks on a much larger canvas.
+        Scale.linear domain (0.0, canvasSize),
+        Scale.linear range (canvasSize, 0.0)
 
     let private applyPolicy (policy : DomainPolicy) (lo, hi) =
         let span = max (hi - lo) 1e-10
@@ -154,18 +152,26 @@ module Graph =
             XScale = withScaleDomain (domainMin - domainPadding, domainMax + domainPadding) graph.XScale
             YScale = withScaleDomain (rangeMin - rangePadding, rangeMax + rangePadding) graph.YScale }
 
-    let private stackedMaxY (kind : SeriesKind) (series : Series list) =
-        let relevant = series |> List.filter (fun s -> s.Kind = kind)
-        if relevant.Length < 2 then None
+    /// Lowest and highest edge of the bars once stacked: positive values stack up, negative down.
+    let internal stackedBarRange (series : Series list) =
+        let relevant = series |> List.filter (fun s -> s.Kind = StackedBar)
+        if relevant.IsEmpty then None
         else
-            let allXs = relevant |> List.collect (fun s -> s.Points |> List.map fst) |> List.distinct
-            allXs
-            |> List.map (fun x ->
-                relevant |> List.sumBy (fun s ->
-                    s.Points |> List.tryFind (fun (px, _) -> abs (px - x) < epsilon)
-                    |> Option.map snd
-                    |> Option.defaultValue 0.0))
-            |> (fun sums -> if sums.IsEmpty then None else Some (List.max sums))
+            let totals =
+                relevant
+                |> List.collect (fun s -> s.Points)
+                |> List.map fst
+                |> List.distinct
+                |> List.map (fun x ->
+                    let values =
+                        relevant |> List.map (fun s ->
+                            s.Points
+                            |> List.tryFind (fun (px, _) -> abs (px - x) < epsilon)
+                            |> Option.map snd
+                            |> Option.defaultValue 0.0)
+                    values |> List.sumBy (min 0.0), values |> List.sumBy (max 0.0))
+            if totals.IsEmpty then None
+            else Some (totals |> List.map fst |> List.min, totals |> List.map snd |> List.max)
 
     let private recalcBounds graph =
         let domain, _ = pointBounds graph.Series
@@ -173,9 +179,9 @@ module Graph =
         let effectiveLeft = if leftSeries.IsEmpty then graph.Series else leftSeries
         let _, leftRange = pointBounds effectiveLeft
         let adjustedRange =
-            match stackedMaxY StackedBar effectiveLeft with
-            | Some m when m > snd leftRange -> (fst leftRange, m)
-            | _ -> leftRange
+            match stackedBarRange effectiveLeft with
+            | Some (lowest, highest) -> min lowest (fst leftRange), max highest (snd leftRange)
+            | None -> leftRange
         let newXScale = Scale.linear (applyPolicy graph.DomainPolicy domain) (pixelRangeOf graph.XScale)
         let newYScale = Scale.linear (applyPolicy graph.DomainPolicy adjustedRange) (pixelRangeOf graph.YScale)
         let xAxis, yAxis = defaultAxes newXScale newYScale
@@ -254,6 +260,29 @@ module Graph =
             |> List.map (fun ((seriesIdx, _), (baselines, tops)) ->
                 seriesIdx, (xValues, baselines, tops))
 
+    /// Bars stack away from zero in both directions, so negative values never overlap positive ones.
+    let private divergingBarStacking (allSeries : Series list) =
+        let grouped =
+            allSeries
+            |> List.mapi (fun i s -> i, s)
+            |> List.filter (fun (_, s) -> s.Kind = StackedBar)
+        match grouped with
+        | [] -> []
+        | (_, first) :: _ ->
+            let xValues = first.Points |> List.map fst
+            let start = List.replicate xValues.Length (0.0, 0.0)
+            grouped
+            |> List.mapFold (fun edges (seriesIndex, series) ->
+                let segments =
+                    List.map2 (fun (negativeEdge, positiveEdge) (_, y) ->
+                        if y < 0.0 then negativeEdge, negativeEdge + y else positiveEdge, positiveEdge + y) edges series.Points
+                let updatedEdges =
+                    List.map2 (fun (negativeEdge, positiveEdge) (_, y) ->
+                        negativeEdge + min 0.0 y, positiveEdge + max 0.0 y) edges series.Points
+                let baselines, tops = List.unzip segments
+                (seriesIndex, (xValues, baselines, tops)), updatedEdges) start
+            |> fst
+
     let private streamgraphStacking (allSeries : Series list) =
         let grouped =
             allSeries
@@ -281,7 +310,7 @@ module Graph =
     let private computeStacking (allSeries : Series list) =
         [ stackingFor StackedArea false allSeries
           stackingFor NormalizedStackedArea true allSeries
-          stackingFor StackedBar false allSeries
+          divergingBarStacking allSeries
           stackingFor NormalizedStackedBar true allSeries
           streamgraphStacking allSeries ]
         |> List.concat
@@ -326,12 +355,13 @@ module Graph =
                         [ (x1, y1); (xMid, y1); (xMid, y2) ])
             intermediate @ [ List.last points ]
 
-    let private applyDash dash style =
+    let private applyDash scaleFactor dash style =
+        let withDashes lengths = Style.withStrokeDashArray (lengths |> List.map (fun length -> length * scaleFactor))
         match dash with
         | Solid -> style
-        | Dashed -> style |> Style.withStrokeDashArray [ 12.0; 6.0 ]
-        | Dotted -> style |> Style.withStrokeDashArray [ 3.0; 6.0 ]
-        | DashDot -> style |> Style.withStrokeDashArray [ 12.0; 6.0; 3.0; 6.0 ]
+        | Dashed -> style |> withDashes [ 12.0; 6.0 ]
+        | Dotted -> style |> withDashes [ 3.0; 6.0 ]
+        | DashDot -> style |> withDashes [ 12.0; 6.0; 3.0; 6.0 ]
 
     let private errorBarElements (pen : Pen) (points : (float * float) list) (errorBar : ErrorBar) (toCoord : float * float -> float * float) (cs : float) =
         let capHalfWidth = cs * 0.005
@@ -366,7 +396,11 @@ module Graph =
         let seriesToElements i (series : Series) =
             if series.Visible then
                 let cs = snd (pixelRangeOf graph.XScale)
-                let sf = cs / canvasSize
+                // Subplot panels cover part of the canvas, but their marks share one size.
+                let sf =
+                    match graph.Layout with
+                    | SubplotLayout.Single -> cs / canvasSize
+                    | SubplotLayout.Grid _ -> graph.CanvasSize / canvasSize
                 let yScale =
                     match series.YAxis with
                     | YLeft -> graph.YScale
@@ -433,14 +467,14 @@ module Graph =
                     let style =
                         Style.createWithPen strokePen
                         |> Style.withFillOpacity 0.0
-                        |> applyDash series.StrokeDash
+                        |> applyDash sf series.StrokeDash
                     [ Polyline.ofList (series.Points |> List.map toSvgPoint) |> Element.createWithStyle style ]
                 | SeriesKind.SegmentedLine ->
                     let strokePen = series.StrokeWidth |> Option.map (fun width -> seriesPen |> Pen.withWidth (Length.ofFloat (width * sf))) |> Option.defaultValue seriesPen
                     let style =
                         Style.createWithPen strokePen
                         |> Style.withFillOpacity 0.0
-                        |> applyDash series.StrokeDash
+                        |> applyDash sf series.StrokeDash
                     let isBreak (x, y) = Double.IsNaN x || Double.IsNaN y
                     let path =
                         series.Points
@@ -455,7 +489,7 @@ module Graph =
                     let style =
                         Style.createWithPen strokePen
                         |> Style.withFillOpacity 0.0
-                        |> applyDash series.StrokeDash
+                        |> applyDash sf series.StrokeDash
                     let stepPoints = expandStepPoints mode series.Points
                     [ Polyline.ofList (stepPoints |> List.map toSvgPoint) |> Element.createWithStyle style ]
                 | BumpLine ->
@@ -463,7 +497,7 @@ module Graph =
                     let curveStyle =
                         Style.createWithPen strokePen
                         |> Style.withFillOpacity 0.0
-                        |> applyDash series.StrokeDash
+                        |> applyDash sf series.StrokeDash
                     let dotStyle = Style.empty |> Style.withFillPen seriesPen
                     let curveEls =
                         match series.Points with
@@ -504,7 +538,7 @@ module Graph =
                     let style =
                         Style.createWithPen strokePen
                         |> Style.withFillPen strokePen
-                        |> applyDash series.StrokeDash
+                        |> applyDash sf series.StrokeDash
                     [ Polygon.ofList (series.Points |> List.map toSvgPoint) |> Element.createWithStyle style ]
                 | Band highs ->
                     let xs = series.Points |> List.map fst
@@ -513,7 +547,7 @@ module Graph =
                     let baseStyle =
                         Style.empty
                         |> Style.withFillPen fillPen
-                        |> applyDash series.StrokeDash
+                        |> applyDash sf series.StrokeDash
                     let style =
                         match series.StrokeWidth with
                         | Some w -> baseStyle |> Style.withStrokePen (seriesPen |> Pen.withWidth (Length.ofFloat (w * sf)))
@@ -810,7 +844,7 @@ module Graph =
                         let connectorStyle =
                             Style.createWithPen neutralPen
                             |> Style.withFillOpacity 0.0
-                            |> Style.withStrokeDashArray [ 6.0; 4.0 ]
+                            |> Style.withStrokeDashArray [ 6.0 * sf; 4.0 * sf ]
                         let connectors =
                             barData
                             |> List.pairwise
@@ -829,7 +863,7 @@ module Graph =
                         let style =
                             Style.createWithPen strokePen
                             |> Style.withFillPen strokePen
-                            |> applyDash series.StrokeDash
+                            |> applyDash sf series.StrokeDash
                         let toSvgXY x y = toCoord (x, y) |> Point.ofFloats
                         let topPts = List.map2 toSvgXY xValues tops
                         let basePts = List.map2 toSvgXY xValues baselines
@@ -1226,7 +1260,7 @@ module Graph =
                         let strokeStyle =
                             Style.createWithPen seriesPen
                             |> Style.withFillOpacity 0.0
-                            |> applyDash series.StrokeDash
+                            |> applyDash sf series.StrokeDash
                         let fillEl =
                             Polygon.ofList (leftBase :: kdePts @ [ rightBase ])
                             |> Element.createWithStyle fillStyle

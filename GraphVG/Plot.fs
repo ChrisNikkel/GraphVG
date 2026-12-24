@@ -34,6 +34,23 @@ module Plot =
                 else loop lo mid
         loop lo hi
 
+    /// MathNet reads -x^2 as (-x)^2. Standard notation is -(x^2), so move the minus outside the power.
+    /// An explicit (-x)^2 has a Parenthesis node and is left alone.
+    let rec private bindPowerBeforeMinus (expr : VisualExpression) =
+        match expr with
+        | VisualExpression.Power (VisualExpression.Negative radix, exponent) ->
+            VisualExpression.Negative (bindPowerBeforeMinus (VisualExpression.Power (radix, exponent)))
+        | VisualExpression.Power (radix, exponent) -> VisualExpression.Power (bindPowerBeforeMinus radix, bindPowerBeforeMinus exponent)
+        | VisualExpression.Fraction (top, bottom) -> VisualExpression.Fraction (bindPowerBeforeMinus top, bindPowerBeforeMinus bottom)
+        | VisualExpression.Parenthesis inner -> VisualExpression.Parenthesis (bindPowerBeforeMinus inner)
+        | VisualExpression.Abs inner -> VisualExpression.Abs (bindPowerBeforeMinus inner)
+        | VisualExpression.Negative inner -> VisualExpression.Negative (bindPowerBeforeMinus inner)
+        | VisualExpression.Root (inner, degree) -> VisualExpression.Root (bindPowerBeforeMinus inner, degree)
+        | VisualExpression.Sum items -> VisualExpression.Sum (items |> List.map bindPowerBeforeMinus)
+        | VisualExpression.Product items -> VisualExpression.Product (items |> List.map bindPowerBeforeMinus)
+        | VisualExpression.Function (name, power, items) -> VisualExpression.Function (name, power, items |> List.map bindPowerBeforeMinus)
+        | leaf -> leaf
+
     // ── Public API ────────────────────────────────────────────────────────────
 
     /// Parse an infix expression string into a PlotExpr.
@@ -44,7 +61,7 @@ module Plot =
             ExpressionLimits.checkText input
             |> Result.bind Infix.parseVisual
             |> Result.bind ExpressionLimits.checkExpression
-            |> Result.map (VisualExpression.toExpression >> PlotExpr)
+            |> Result.map (bindPowerBeforeMinus >> VisualExpression.toExpression >> PlotExpr)
         with ex -> Error ex.Message
 
     /// Compute the symbolic derivative d/dx.

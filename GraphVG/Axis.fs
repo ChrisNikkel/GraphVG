@@ -15,6 +15,7 @@ type AxisPosition =
 
 type AxisTicks =
     | TickCount    of int
+    | RoundTicks of target: int // round values; the target count is approximate
     | TickInterval of float     // spacing in data units
 
 type Axis =
@@ -48,7 +49,7 @@ module Axis =
         {
             Position = position
             Scale = scale
-            Ticks = TickCount 5
+            Ticks = RoundTicks 5
             Label = None
             HideOriginTick = false
             HideOriginLabel = false
@@ -67,6 +68,10 @@ module Axis =
 
     let withTicks count (axis : Axis) =
         { axis with Ticks = TickCount count }
+
+    /// Ticks at round values such as 10, 20, 30, aiming for roughly this many. This is the default.
+    let withRoundTicks target (axis : Axis) =
+        { axis with Ticks = RoundTicks target }
 
     let withTickInterval interval (axis : Axis) =
         { axis with Ticks = TickInterval interval }
@@ -128,6 +133,7 @@ module Axis =
     let private tickValues (axis : Axis) =
         match axis.Ticks with
         | TickCount count -> Scale.ticks axis.Scale count
+        | RoundTicks target -> Scale.roundTicks axis.Scale target
         | TickInterval interval ->
             let lower, upper = Scale.domain axis.Scale
             let first = ceil (lower / interval) * interval
@@ -223,21 +229,24 @@ module Axis =
         | Bottom | Top | HorizontalAt _ -> true
         | Left | Right | VerticalAt _ -> false
 
-    let toGridElements theme (axis : Axis) =
+    /// Grid lines spanning the given pixel extent of the other axis.
+    let internal toGridElementsWithin (extentStart, extentEnd) theme (axis : Axis) =
         match theme.GridPen with
         | None -> []
         | Some gridPen ->
-            let cs = axisCanvasSize axis
             tickValues axis
             |> List.filter (showsTick axis)
             |> List.map (fun value ->
                 let pixel = Scale.apply axis.Scale value
-                if isHorizontalAxis axis then mkLine gridPen (Point.ofFloats (pixel, 0.0)) (Point.ofFloats (pixel, cs))
-                else mkLine gridPen (Point.ofFloats (0.0, pixel)) (Point.ofFloats (cs, pixel)))
+                if isHorizontalAxis axis then mkLine gridPen (Point.ofFloats (pixel, extentStart)) (Point.ofFloats (pixel, extentEnd))
+                else mkLine gridPen (Point.ofFloats (extentStart, pixel)) (Point.ofFloats (extentEnd, pixel)))
 
-    let toElementsWithSpacing theme (spacing : LayoutSpacing) (axis : Axis) =
+    let toGridElements theme (axis : Axis) =
+        toGridElementsWithin (0.0, axisCanvasSize axis) theme axis
+
+    /// Renders with sizes relative to the given canvas, for axes that cover only part of it.
+    let internal toElementsOnCanvas cs theme (spacing : LayoutSpacing) (axis : Axis) =
         let pen = theme.AxisPen
-        let cs = axisCanvasSize axis
         let sf = cs / canvasSize
         let scaledAxis = { axis with TickLength = axis.TickLength * sf; FontSize = axis.FontSize * sf }
         let tlPad = spacing.TickLabelPadding * sf
@@ -296,6 +305,9 @@ module Axis =
             let labelOffset = tlPad
             let gap = alPad
             verticalAxisElements pen scaledAxis x tickSign anchor labelOffset anchor (tickSign * (scaledAxis.TickLength + labelOffset + maxTickWidth + scaledAxis.FontSize / 2.0 + gap))
+
+    let toElementsWithSpacing theme (spacing : LayoutSpacing) (axis : Axis) =
+        toElementsOnCanvas (axisCanvasSize axis) theme spacing axis
 
     let toElements theme (axis : Axis) =
         toElementsWithSpacing theme LayoutSpacing.defaults axis

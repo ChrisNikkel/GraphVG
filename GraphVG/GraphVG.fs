@@ -29,9 +29,15 @@ module GraphVG =
                         |> TagContent
                     { Element.createWithStyle hitStyle circle with Content = content }))
 
-    let private buildSingleSvg (graph : Graph) =
-        let cs = Graph.canvasSizeOf graph
-        let padding = graphPadding graph
+    /// Pens and title text are sized for the default canvas, so enlarge them with it.
+    let private scaleToCanvas (graph : Graph) =
+        let factor = Graph.canvasSizeOf graph / canvasSize
+        { graph with Theme = Theme.scalePens factor graph.Theme }, graph.TitleStyle.FontSize * factor
+
+    let private buildSingleSvg (unscaledGraph : Graph) =
+        let cs = Graph.canvasSizeOf unscaledGraph
+        let padding = graphPadding unscaledGraph
+        let graph, titleFontSize = scaleToCanvas unscaledGraph
         let axes = [ graph.XAxis; graph.YAxis; graph.RightAxis ] |> List.choose id
         let gridElements = axes |> List.collect (Axis.toGridElements graph.Theme)
         let axisElements = axes |> List.collect (Axis.toElementsWithSpacing graph.Theme graph.LayoutSpacing)
@@ -41,7 +47,7 @@ module GraphVG =
             graph.Theme.PlotBackground |> Option.map (fun c -> plotBackground c cs) |> Option.toList
             gridElements
             Graph.drawSeries graph
-            Annotation.toElements toSvgCoord graph.Theme.AxisPen graph.TitleStyle.FontSize graph.Annotations
+            Annotation.toElements toSvgCoord graph.Theme.AxisPen titleFontSize graph.Annotations
             graph.Legend
             |> Option.map (fun legend ->
                 Legend.toElements
@@ -54,15 +60,16 @@ module GraphVG =
             |> Option.defaultValue []
             Layout.heatmapRampElements graph.Theme.AxisPen graph
             axisElements
-            graph.Title |> Option.map (fun title -> titleElement title graph.TitleStyle.FontSize graph.TitleStyle.Alignment padding cs) |> Option.toList
+            graph.Title |> Option.map (fun title -> titleElement title titleFontSize graph.TitleStyle.Alignment padding cs) |> Option.toList
             tooltipHitTargets graph
         ]
         |> List.concat
         |> Svg.ofList
         |> Svg.withViewBox (viewBoxForPadding padding cs)
 
-    let private buildGridSvg (graph : Graph) rows cols =
-        let cs = Graph.canvasSizeOf graph
+    let private buildGridSvg (unscaledGraph : Graph) rows cols =
+        let cs = Graph.canvasSizeOf unscaledGraph
+        let graph, titleFontSize = scaleToCanvas unscaledGraph
         let panelW = cs / float cols
         let panelH = cs / float rows
         let innerPad = min panelW panelH * 0.13
@@ -95,8 +102,9 @@ module GraphVG =
                         let allBounds = panelSeries |> List.map Series.bounds
                         let domMin = allBounds |> List.map (fst >> fst) |> List.reduce min
                         let domMax = allBounds |> List.map (fst >> snd) |> List.reduce max
-                        let rMin   = allBounds |> List.map (snd >> fst) |> List.reduce min
-                        let rMax   = allBounds |> List.map (snd >> snd) |> List.reduce max
+                        let stackedMin, stackedMax = Graph.stackedBarRange panelSeries |> Option.defaultValue (infinity, -infinity)
+                        let rMin = allBounds |> List.map (snd >> fst) |> List.fold min stackedMin
+                        let rMax = allBounds |> List.map (snd >> snd) |> List.fold max stackedMax
 
                         let xDomain = padded (domMin, domMax)
                         let yDomain =
@@ -127,13 +135,14 @@ module GraphVG =
                                 XAxis = Some xAxis
                                 YAxis = Some yAxis
                                 RightAxis = None
+                                CanvasSize = cs
                                 Legend = None
                                 Title = None }
 
-                        let axes = [ xAxis; yAxis ]
-                        yield! axes |> List.collect (Axis.toGridElements graph.Theme)
+                        yield! xAxis |> Axis.toGridElementsWithin (yPixMin, yPixMax) graph.Theme
+                        yield! yAxis |> Axis.toGridElementsWithin (xPixMin, xPixMax) graph.Theme
                         yield! Graph.drawSeries panelGraph
-                        yield! axes |> List.collect (Axis.toElements graph.Theme) ]
+                        yield! [ xAxis; yAxis ] |> List.collect (Axis.toElementsOnCanvas cs graph.Theme graph.LayoutSpacing) ]
 
         let sepStyle =
             Style.createWithPen (graph.Theme.AxisPen |> Pen.withOpacity 0.25)
@@ -146,7 +155,7 @@ module GraphVG =
                 let y = float r * panelH
                 yield Line.create (Point.ofFloats (0.0, y)) (Point.ofFloats (cs, y)) |> Element.createWithStyle sepStyle ]
 
-        let paddingGraph = { graph with XAxis = None; YAxis = None; RightAxis = None }
+        let paddingGraph = { unscaledGraph with XAxis = None; YAxis = None; RightAxis = None }
         let padding = graphPadding paddingGraph
 
         [
@@ -164,7 +173,7 @@ module GraphVG =
                     padding
                     cs)
             |> Option.defaultValue []
-            graph.Title |> Option.map (fun title -> titleElement title graph.TitleStyle.FontSize graph.TitleStyle.Alignment padding cs) |> Option.toList
+            graph.Title |> Option.map (fun title -> titleElement title titleFontSize graph.TitleStyle.Alignment padding cs) |> Option.toList
         ]
         |> List.concat
         |> Svg.ofList

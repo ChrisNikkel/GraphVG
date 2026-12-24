@@ -458,7 +458,7 @@ module Series =
             (List.min xs - 0.5, List.max xs + 0.5), (min 0.0 (List.min ys), List.max ys)
         | StackedBar ->
             let xs, ys = series.Points |> List.unzip
-            (List.min xs - 0.5, List.max xs + 0.5), (0.0, List.fold max 0.0 ys)
+            (List.min xs - 0.5, List.max xs + 0.5), (List.fold min 0.0 ys, List.fold max 0.0 ys)
         | NormalizedStackedBar ->
             let xs, _ = series.Points |> List.unzip
             (List.min xs - 0.5, List.max xs + 0.5), (0.0, 100.0)
