@@ -459,6 +459,16 @@ module Series =
         | StackedBar ->
             let xs, ys = series.Points |> List.unzip
             (List.min xs - 0.5, List.max xs + 0.5), (List.fold min 0.0 ys, List.fold max 0.0 ys)
+        | Area | StackedArea ->
+            let xs, ys = series.Points |> List.unzip
+            (List.min xs, List.max xs), (List.fold min 0.0 ys, List.fold max 0.0 ys)
+        | NormalizedStackedArea ->
+            let xs = series.Points |> List.map fst
+            (List.min xs, List.max xs), (0.0, 100.0)
+        | Streamgraph ->
+            let xs, ys = series.Points |> List.unzip
+            let halfHeight = (ys |> List.map abs |> List.max) / 2.0
+            (List.min xs, List.max xs), (-halfHeight, halfHeight)
         | NormalizedStackedBar ->
             let xs, _ = series.Points |> List.unzip
             (List.min xs - 0.5, List.max xs + 0.5), (0.0, 100.0)

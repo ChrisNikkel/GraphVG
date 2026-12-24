@@ -97,6 +97,12 @@ module Legend =
             match legend.Position with
             | LegendHidden -> []
             | LegendLeft -> verticalEntries (-padding.Left + outerMargin)
-            | LegendRight -> verticalEntries (cs + outerMargin)
+            | LegendRight ->
+                // Against the outer edge, clear of a right axis or color ramp.
+                let widestLabel = labeled |> List.map (fun (_, _, label) -> estimatedTextWidth fontSize label) |> List.max
+                let outerEdge = cs + padding.Right - outerMargin - swatchW - labelGap - widestLabel
+                verticalEntries (max (cs + outerMargin) outerEdge)
             | LegendTop -> horizontalEntries (-padding.Top + outerMargin)
-            | LegendBottom -> horizontalEntries (cs + outerMargin)
+            | LegendBottom ->
+                // Against the outer edge, clear of the bottom axis labels.
+                horizontalEntries (max (cs + outerMargin) (cs + padding.Bottom - outerMargin - swatchH))

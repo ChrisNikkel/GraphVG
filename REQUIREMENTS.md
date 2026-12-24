@@ -62,11 +62,9 @@ From comparing GraphVG with the demo galleries of Plotly.NET, Vega-Lite, Chart.j
 
 ### Bugs
 
-- **REQ-31: Area baseline.** `Series.area` closes the polygon from the last point straight to the first instead of filling down to zero, so areas can cross themselves (visible in the subplot gallery example).
-- **REQ-32: Top legend overlap.** `LegendTop` draws over the title, and entries overlap each other.
-- **REQ-33: Readable large numbers.** Default tick labels show `1e+06`; prefer `1,000,000` or `1M`.
 - **REQ-34: Log scales in subplots.** Panels always use linear scales and ignore `Graph.withXScale` / `withYScale`.
-- **REQ-48: Clip to the plot area.** Series that exceed an explicit range draw over the title and margins (visible in the dual-axis gallery example).
+- **REQ-49: Labels cut off or oversized.** Bullet chart labels are huge and run off the left edge, parallel sets labels are cut off on both sides (and a dimension name overlaps the title), and funnel labels are unreadable on narrow stages (white on white).
+- **REQ-50: Ticks beyond a category range.** `Axis.withTicks` over a half-step range such as `(0.5, 4.5)` puts labels between bars; `Axis.withRoundTicks` avoids it until REQ-36 lands.
 
 ### Chart basics
 

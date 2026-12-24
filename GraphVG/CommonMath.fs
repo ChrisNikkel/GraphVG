@@ -38,6 +38,12 @@ module CommonMath =
 
     let epsilon : float = 1e-10
 
+    /// Writes values of 10,000 and up with thousands separators; smaller ones use the given format.
+    let internal formatNumber (formatSmall : float -> string) (value : float) =
+        if abs value >= 1e4 && abs value < 1e15 then
+            value.ToString("#,##0.##", System.Globalization.CultureInfo.InvariantCulture)
+        else formatSmall value
+
     let isNear (expected : float) (actual : float) =
         abs (actual - expected) < epsilon
 

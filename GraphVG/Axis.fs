@@ -167,7 +167,7 @@ module Axis =
             [ boxRect ]
 
     let private formatValue (axis : Axis) =
-        axis.TickFormat |> Option.defaultValue (sprintf "%.4g")
+        axis.TickFormat |> Option.defaultValue (formatNumber (sprintf "%.4g"))
 
     let formattedTickLabels (axis : Axis) =
         let formatter = formatValue axis

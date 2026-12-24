@@ -43,7 +43,7 @@ let violinPlotGraph =
     |> Graph.withTitle "Violin Plot"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
-        Some (Axis.create Bottom xScale |> Axis.withTicks 3 |> Axis.withTickFormat labelFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
+        Some (Axis.create Bottom xScale |> Axis.withRoundTicks 3 |> Axis.withTickFormat labelFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
         Some (Axis.create Left yScale |> Axis.withTicks 6))
     |> Graph.withLegend (Legend.create LegendRight)
 
@@ -70,6 +70,6 @@ let boxPlotGraph =
     |> Graph.withTitle "Box Plot"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
-        Some (Axis.create Bottom xScale |> Axis.withTicks 3 |> Axis.withTickFormat labelFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
+        Some (Axis.create Bottom xScale |> Axis.withRoundTicks 3 |> Axis.withTickFormat labelFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
         Some (Axis.create Left yScale |> Axis.withTicks 6))
     |> Graph.withLegend (Legend.create LegendRight)

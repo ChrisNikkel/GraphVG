@@ -16,6 +16,10 @@ All notable changes to GraphVG will be documented in this file.
 - Requires SharpVG 1.1.1 (previously 0.1.0), which has breaking API changes for code that also uses SharpVG directly
 - The `Layout` module is now internal; use `LayoutSpacing` and `Graph.withLayoutSpacing` to control spacing
 - Axes now default to round tick values such as 10, 20, 30; `Axis.withTicks` still gives an exact number of evenly spaced ticks
+- `Axis`, color ramp, and chart value labels of 10,000 and up use thousands separators (`1,500,000` instead of `1.5e+06`)
+- Series are clipped to the plot area, so data outside an explicit range no longer draws over titles, axes, and margins
+- Titles use the theme's axis color instead of always black
+- Automatic ranges for area charts include zero and the full height of the stack
 - The canvas is always 1000 units, whatever the data range. `CommonMath.adaptiveCanvasSize` is removed
 - The NuGet page has its own README with an example and the list of chart types
 - `Plot.parse` now returns `Error` for variables other than `x`; previously these parsed and then threw when sampled
@@ -31,6 +35,11 @@ All notable changes to GraphVG will be documented in this file.
 - `Plot.parse` reads `-x^2` as `-(x^2)`, the standard meaning, instead of `(-x)^2`; `exp(-x^2)` now draws a bell curve
 - `Annotation.Rect` is a translucent region instead of a solid black box
 - Grid lines, titles, and labels no longer shrink or vanish when values reach the millions
+- `Series.area` fills down to zero instead of joining its first and last points; outlines that double back in x are drawn as given
+- `LegendTop` sits below the title instead of on top of it, and bottom and right legends clear the axis labels
+- Radar charts are no longer filled solid black
+- Waterfall total bars include their own value, so an opening balance counts
+- Tooltips on right-axis series line up with their points
 - Subplots draw points and text at one size in every panel, and grid lines stay inside their panel
 - Stacked bars with negative values stack below zero and stay on the chart
 - `Plot.roots` and `Plot.autoRange` no longer throw when bisection lands on an undefined value, and `Plot.roots` no longer reports such a point as a root (e.g. `1/x` when the midpoint is exactly 0)

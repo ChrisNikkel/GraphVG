@@ -113,7 +113,8 @@ module Graph =
         let series = Series.withoutNonFinite rawSeries
         let policy =
             match series.Kind with
-            | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar -> IncludeZero
+            | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar
+            | Area | StackedArea | NormalizedStackedArea -> IncludeZero
             | Heatmap _ | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> Tight
             | _ -> Padded 0.1
         let domain, range = pointBounds [ series ]
@@ -152,26 +153,30 @@ module Graph =
             XScale = withScaleDomain (domainMin - domainPadding, domainMax + domainPadding) graph.XScale
             YScale = withScaleDomain (rangeMin - rangePadding, rangeMax + rangePadding) graph.YScale }
 
-    /// Lowest and highest edge of the bars once stacked: positive values stack up, negative down.
-    let internal stackedBarRange (series : Series list) =
-        let relevant = series |> List.filter (fun s -> s.Kind = StackedBar)
-        if relevant.IsEmpty then None
-        else
-            let totals =
-                relevant
-                |> List.collect (fun s -> s.Points)
-                |> List.map fst
-                |> List.distinct
-                |> List.map (fun x ->
-                    let values =
-                        relevant |> List.map (fun s ->
-                            s.Points
-                            |> List.tryFind (fun (px, _) -> abs (px - x) < epsilon)
-                            |> Option.map snd
-                            |> Option.defaultValue 0.0)
-                    values |> List.sumBy (min 0.0), values |> List.sumBy (max 0.0))
-            if totals.IsEmpty then None
-            else Some (totals |> List.map fst |> List.min, totals |> List.map snd |> List.max)
+    /// Lowest and highest edge of all stacked series once stacked, or None when there are none.
+    let internal stackedRange (series : Series list) =
+        let edgesFor kind (edges : float list -> float list) =
+            let layers = series |> List.filter (fun s -> s.Kind = kind)
+            layers
+            |> List.collect (fun s -> s.Points |> List.map fst)
+            |> List.distinct
+            |> List.collect (fun x ->
+                layers
+                |> List.map (fun s ->
+                    s.Points
+                    |> List.tryFind (fun (px, _) -> abs (px - x) < epsilon)
+                    |> Option.map snd
+                    |> Option.defaultValue 0.0)
+                |> edges)
+        let runningTotals = List.scan (+) 0.0
+        let edges =
+            [
+                edgesFor StackedBar (fun values -> [ values |> List.sumBy (min 0.0); values |> List.sumBy (max 0.0) ])
+                edgesFor StackedArea runningTotals
+                edgesFor Streamgraph (fun values -> runningTotals values |> List.map (fun edge -> edge - List.sum values / 2.0))
+            ]
+            |> List.concat
+        if edges.IsEmpty then None else Some (List.min edges, List.max edges)
 
     let private recalcBounds graph =
         let domain, _ = pointBounds graph.Series
@@ -179,7 +184,7 @@ module Graph =
         let effectiveLeft = if leftSeries.IsEmpty then graph.Series else leftSeries
         let _, leftRange = pointBounds effectiveLeft
         let adjustedRange =
-            match stackedBarRange effectiveLeft with
+            match stackedRange effectiveLeft with
             | Some (lowest, highest) -> min lowest (fst leftRange), max highest (snd leftRange)
             | None -> leftRange
         let newXScale = Scale.linear (applyPolicy graph.DomainPolicy domain) (pixelRangeOf graph.XScale)
@@ -390,7 +395,24 @@ module Graph =
             ])
         |> List.concat
 
-    let drawSeries graph =
+    /// How far marks may extend past the plot edge before being clipped, so points and thick lines
+    /// on the edge stay whole. None for charts that fill the canvas and place labels outside it.
+    let private clipMargin (series : Series) =
+        let radiusOr fallback = series.PointRadius |> Option.defaultValue (canvasSize * fallback)
+        let halfStroke = (series.StrokeWidth |> Option.defaultValue 1.0) / 2.0
+        match series.Kind with
+        | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> None
+        | Scatter | Lollipop | HorizontalLollipop | Dumbbell _ | BumpLine -> Some (max halfStroke (radiusOr 0.006))
+        | StripPlot | HorizontalStripPlot -> Some (radiusOr 0.004 * 3.5)
+        | Bubble _ -> Some (radiusOr 0.04)
+        | _ -> Some halfStroke
+
+    /// Draws every series, passing each one's elements through clip with the margin to allow.
+    let internal drawSeriesWith (clip : float -> Element list -> Element list) graph =
+        let clipSeries series elements =
+            match clipMargin series with
+            | Some margin -> clip margin elements
+            | None -> elements
         let stackingMap = computeStacking graph.Series
         let barLayouts = computeBarLayouts graph.Series
         let seriesToElements i (series : Series) =
@@ -539,7 +561,17 @@ module Graph =
                         Style.createWithPen strokePen
                         |> Style.withFillPen strokePen
                         |> applyDash sf series.StrokeDash
-                    [ Polygon.ofList (series.Points |> List.map toSvgPoint) |> Element.createWithStyle style ]
+                    let isFunctionOfX = series.Points |> List.pairwise |> List.forall (fun ((x1, _), (x2, _)) -> x1 <= x2)
+                    let baseline =
+                        match yScale with
+                        | Scale.Linear _ -> 0.0
+                        | Scale.Log((lowest, _), _, _) -> lowest
+                    // Points that double back in x already describe a closed shape, so they are drawn as given.
+                    let outline =
+                        match series.Points with
+                        | (firstX, _) :: _ when isFunctionOfX -> series.Points @ [ fst (List.last series.Points), baseline; firstX, baseline ]
+                        | points -> points
+                    [ Polygon.ofList (outline |> List.map toSvgPoint) |> Element.createWithStyle style ]
                 | Band highs ->
                     let xs = series.Points |> List.map fst
                     let yLows = series.Points |> List.map snd
@@ -815,9 +847,8 @@ module Graph =
                             |> List.mapFold (fun running (x, delta) ->
                                 let isTotal = Set.contains x totalSet
                                 let baseline = if isTotal then 0.0 else running
-                                let top = if isTotal then running else running + delta
-                                let next = if isTotal then running else running + delta
-                                (x, baseline, top, isTotal), next) 0.0
+                                let top = running + delta
+                                (x, baseline, top, isTotal), top) 0.0
                         let upColor = graph.Theme.UpColor
                         let downColor = graph.Theme.DownColor
                         let neutralPen = graph.Theme.AxisPen
@@ -1077,7 +1108,7 @@ module Graph =
                                 |> Text.withBaseline CentralBaseline
                                 |> Element.createWithStyle textStyle
                             let valueEl =
-                                Text.create (Point.ofFloats (cx, yMid + labelFontSize * 0.75)) (sprintf "%g" value)
+                                Text.create (Point.ofFloats (cx, yMid + labelFontSize * 0.75)) (formatNumber (sprintf "%g") value)
                                 |> Text.withFontSize valueFontSize
                                 |> Text.withAnchor Middle
                                 |> Text.withBaseline CentralBaseline
@@ -1495,7 +1526,14 @@ module Graph =
                             | YLeft -> graph.YScale
                             | YRight -> graph.YScaleRight |> Option.defaultValue graph.YScale
                         let toCoord (x, y) = Scale.apply graph.XScale x, Scale.apply yScale y
-                        errorBarElements seriesPen series.Points errorBar toCoord cs
+                        errorBarElements seriesPen series.Points errorBar toCoord cs |> clipSeries series
                 else [])
             |> List.concat
-        (graph.Series |> List.mapi seriesToElements |> List.concat) @ errorElements
+        (graph.Series |> List.mapi (fun i series -> seriesToElements i series |> clipSeries series) |> List.concat) @ errorElements
+
+    let drawSeries graph =
+        drawSeriesWith (fun _ elements -> elements) graph
+
+    /// The distinct margins drawSeriesWith will ask for.
+    let internal clipMargins graph =
+        graph.Series |> List.filter (fun series -> series.Visible) |> List.choose clipMargin |> List.distinct

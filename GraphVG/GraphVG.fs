@@ -8,14 +8,20 @@ module GraphVG =
 
     let private tooltipHitTargets (graph : Graph) : Element list =
         let cs = Graph.canvasSizeOf graph
-        let toSvgCoord = Graph.toScaledSvgCoordinates graph
+        let isOnCanvas (svgX, svgY) = svgX >= 0.0 && svgX <= cs && svgY >= 0.0 && svgY <= cs
         graph.Series
         |> List.collect (fun series ->
             match series.Tooltip with
             | None -> []
             | Some tooltipFn ->
+                let yScale =
+                    match series.YAxis with
+                    | YLeft -> graph.YScale
+                    | YRight -> graph.YScaleRight |> Option.defaultValue graph.YScale
+                let toSvgCoord (x, y) = Scale.apply graph.XScale x, Scale.apply yScale y
                 series.Points
                 |> List.filter (fun (x, y) -> System.Double.IsFinite x && System.Double.IsFinite y)
+                |> List.filter (toSvgCoord >> isOnCanvas)
                 |> List.map (fun (x, y) ->
                     let svgX, svgY = toSvgCoord (x, y)
                     let text = tooltipFn (x, y)
@@ -34,6 +40,51 @@ module GraphVG =
         let factor = Graph.canvasSizeOf graph / canvasSize
         { graph with Theme = Theme.scalePens factor graph.Theme }, graph.TitleStyle.FontSize * factor
 
+    /// Part of the canvas in pixels that series may draw in.
+    type private PlotArea =
+        {
+            Left : float
+            Top : float
+            Width : float
+            Height : float
+        }
+
+    /// The id spells out the geometry, so equal ids in SVGs inlined on one page are interchangeable.
+    let private clipId (area : PlotArea) (margin : float) =
+        [ area.Left; area.Top; area.Width; area.Height; margin ]
+        |> List.map (fun value -> (sprintf "%g" value).Replace('.', '_').Replace("-", "n"))
+        |> String.concat "-"
+        |> sprintf "graphvg-clip-%s"
+
+    let private clipPaths (area : PlotArea) graph =
+        Graph.clipMargins graph
+        |> List.map (fun margin ->
+            Rect.create
+                (Point.ofFloats (area.Left - margin, area.Top - margin))
+                (Area.ofFloats (area.Width + 2.0 * margin, area.Height + 2.0 * margin))
+            |> Element.create
+            |> ClipPath.ofElement (clipId area margin))
+
+    let private clippedSeries (area : PlotArea) graph =
+        let clip margin elements =
+            match elements with
+            | [] -> []
+            | _ -> [ Group.ofList elements |> Element.createWithStyle (Style.empty |> Style.withClipPath (clipId area margin)) ]
+        Graph.drawSeriesWith clip graph
+
+    let private toSvgWithClips clips elements =
+        let definitions = clips |> List.distinct |> List.fold (fun defs clip -> SvgDefinitions.addClipPath clip defs) SvgDefinitions.empty
+        let svg = Svg.ofList elements
+        if List.isEmpty clips then svg else svg |> Svg.withDefinitions definitions
+
+    /// Title padding sits outside the legend's, so a top legend starts below the title.
+    let private legendElements (unscaledGraph : Graph) (graph : Graph) (padding : GraphPadding) cs =
+        let legendPadding = { padding with Top = padding.Top - (titlePadding unscaledGraph).Top }
+        graph.Legend
+        |> Option.map (fun legend ->
+            Legend.toElements (fun i -> Theme.penForSeries i graph.Theme) graph.Theme.AxisPen graph.Series legend legendPadding cs)
+        |> Option.defaultValue []
+
     let private buildSingleSvg (unscaledGraph : Graph) =
         let cs = Graph.canvasSizeOf unscaledGraph
         let padding = graphPadding unscaledGraph
@@ -42,29 +93,27 @@ module GraphVG =
         let gridElements = axes |> List.collect (Axis.toGridElements graph.Theme)
         let axisElements = axes |> List.collect (Axis.toElementsWithSpacing graph.Theme graph.LayoutSpacing)
         let toSvgCoord = Graph.toScaledSvgCoordinates graph
+        let plotArea =
+            {
+                Left = 0.0
+                Top = 0.0
+                Width = cs
+                Height = cs
+            }
         [
             [ backgroundElement graph.Theme.Background padding cs ]
             graph.Theme.PlotBackground |> Option.map (fun c -> plotBackground c cs) |> Option.toList
             gridElements
-            Graph.drawSeries graph
+            clippedSeries plotArea graph
             Annotation.toElements toSvgCoord graph.Theme.AxisPen titleFontSize graph.Annotations
-            graph.Legend
-            |> Option.map (fun legend ->
-                Legend.toElements
-                    (fun i -> Theme.penForSeries i graph.Theme)
-                    graph.Theme.AxisPen
-                    graph.Series
-                    legend
-                    padding
-                    cs)
-            |> Option.defaultValue []
+            legendElements unscaledGraph graph padding cs
             Layout.heatmapRampElements graph.Theme.AxisPen graph
             axisElements
-            graph.Title |> Option.map (fun title -> titleElement title titleFontSize graph.TitleStyle.Alignment padding cs) |> Option.toList
+            graph.Title |> Option.map (fun title -> titleElement title titleFontSize graph.TitleStyle.Alignment graph.Theme.AxisPen.Color padding cs) |> Option.toList
             tooltipHitTargets graph
         ]
         |> List.concat
-        |> Svg.ofList
+        |> toSvgWithClips (clipPaths plotArea graph)
         |> Svg.withViewBox (viewBoxForPadding padding cs)
 
     let private buildGridSvg (unscaledGraph : Graph) rows cols =
@@ -86,10 +135,11 @@ module GraphVG =
         let includeZeroKind kind =
             match kind with
             | Bar | HorizontalBar | StackedBar | NormalizedStackedBar
+            | Area | StackedArea | NormalizedStackedArea
             | Lollipop | HorizontalLollipop | Waterfall _ | Histogram _ -> true
             | _ -> false
 
-        let panelElements =
+        let panelClips, panelElements =
             [ for r in 0..rows-1 do
                 for c in 0..cols-1 do
                     let panelSeries = graph.Series |> List.filter (inPanel r c)
@@ -102,7 +152,7 @@ module GraphVG =
                         let allBounds = panelSeries |> List.map Series.bounds
                         let domMin = allBounds |> List.map (fst >> fst) |> List.reduce min
                         let domMax = allBounds |> List.map (fst >> snd) |> List.reduce max
-                        let stackedMin, stackedMax = Graph.stackedBarRange panelSeries |> Option.defaultValue (infinity, -infinity)
+                        let stackedMin, stackedMax = Graph.stackedRange panelSeries |> Option.defaultValue (infinity, -infinity)
                         let rMin = allBounds |> List.map (snd >> fst) |> List.fold min stackedMin
                         let rMax = allBounds |> List.map (snd >> snd) |> List.fold max stackedMax
 
@@ -128,7 +178,9 @@ module GraphVG =
                             { graph with
                                 Series =
                                     graph.Series |> List.map (fun s ->
-                                        if inPanel r c s then s else { s with Visible = false })
+                                        // Keep a placeholder so colors match, but nothing that could stack or group.
+                                        if inPanel r c s then s
+                                        else { s with Visible = false; Kind = Scatter; Points = [] })
                                 XScale = xScale
                                 YScale = yScale
                                 YScaleRight = None
@@ -139,10 +191,23 @@ module GraphVG =
                                 Legend = None
                                 Title = None }
 
-                        yield! xAxis |> Axis.toGridElementsWithin (yPixMin, yPixMax) graph.Theme
-                        yield! yAxis |> Axis.toGridElementsWithin (xPixMin, xPixMax) graph.Theme
-                        yield! Graph.drawSeries panelGraph
-                        yield! [ xAxis; yAxis ] |> List.collect (Axis.toElementsOnCanvas cs graph.Theme graph.LayoutSpacing) ]
+                        let plotArea =
+                            {
+                                Left = xPixMin
+                                Top = yPixMin
+                                Width = xPixMax - xPixMin
+                                Height = yPixMax - yPixMin
+                            }
+                        let elements =
+                            [
+                                xAxis |> Axis.toGridElementsWithin (yPixMin, yPixMax) graph.Theme
+                                yAxis |> Axis.toGridElementsWithin (xPixMin, xPixMax) graph.Theme
+                                clippedSeries plotArea panelGraph
+                                [ xAxis; yAxis ] |> List.collect (Axis.toElementsOnCanvas cs graph.Theme graph.LayoutSpacing)
+                            ]
+                            |> List.concat
+                        clipPaths plotArea panelGraph, elements ]
+            |> List.unzip
 
         let sepStyle =
             Style.createWithPen (graph.Theme.AxisPen |> Pen.withOpacity 0.25)
@@ -162,21 +227,12 @@ module GraphVG =
             [ backgroundElement graph.Theme.Background padding cs ]
             graph.Theme.PlotBackground |> Option.map (fun c -> plotBackground c cs) |> Option.toList
             separators
-            panelElements
-            graph.Legend
-            |> Option.map (fun legend ->
-                Legend.toElements
-                    (fun i -> Theme.penForSeries i graph.Theme)
-                    graph.Theme.AxisPen
-                    graph.Series
-                    legend
-                    padding
-                    cs)
-            |> Option.defaultValue []
-            graph.Title |> Option.map (fun title -> titleElement title titleFontSize graph.TitleStyle.Alignment padding cs) |> Option.toList
+            List.concat panelElements
+            legendElements unscaledGraph graph padding cs
+            graph.Title |> Option.map (fun title -> titleElement title titleFontSize graph.TitleStyle.Alignment graph.Theme.AxisPen.Color padding cs) |> Option.toList
         ]
         |> List.concat
-        |> Svg.ofList
+        |> toSvgWithClips (List.concat panelClips)
         |> Svg.withViewBox (viewBoxForPadding padding cs)
 
     let private buildSvg (graph : Graph) =

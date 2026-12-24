@@ -80,14 +80,14 @@ module RadarChart =
                 let gridTextStyle =
                     Style.empty |> Style.withFillPen (axisPen |> Pen.withOpacity 0.5)
 
-                // Grid rings — closed polylines carry no SVG fill
+                // Grid rings — SVG fills polylines black unless told otherwise
                 let ringEls =
                     [ 1 .. rings ]
                     |> List.map (fun ring ->
                         let t = float ring / float rings
                         let pts = [ 0 .. n - 1 ] |> List.map (fun i -> Point.ofFloats (axisXY i t))
                         Polyline.ofList (pts @ [ pts.[0] ])
-                        |> Element.createWithStyle (Style.createWithPen gridPen))
+                        |> Element.createWithStyle (Style.createWithPen gridPen |> Style.withFillOpacity 0.0))
 
                 // Radial spokes from center to perimeter
                 let spokeEls =
@@ -104,7 +104,7 @@ module RadarChart =
                     |> List.map (fun ring ->
                         let t = float ring / float rings
                         let lx, ly = axisXY 0 t
-                        Text.create (Point.ofFloats (lx + cs * 0.006, ly)) (sprintf "%.4g" (t * maxVal))
+                        Text.create (Point.ofFloats (lx + cs * 0.006, ly)) (formatNumber (sprintf "%.4g") (t * maxVal))
                         |> Text.withFontSize ringFontSize
                         |> Text.withAnchor Start
                         |> Text.withBaseline CentralBaseline
@@ -150,7 +150,7 @@ module RadarChart =
                                     (Style.empty |> Style.withFillPen pen |> Style.withFillOpacity 0.2)
                             let strokeEl =
                                 Polyline.ofList (pts @ [ pts.[0] ])
-                                |> Element.createWithStyle (Style.createWithPen pen)
+                                |> Element.createWithStyle (Style.createWithPen pen |> Style.withFillOpacity 0.0)
                             [ fillEl; strokeEl ])
                     |> List.concat
 

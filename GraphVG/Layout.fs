@@ -81,7 +81,7 @@ module internal Layout =
 
     // ── Title padding ─────────────────────────────────────────────────────────
 
-    let private titlePadding (graph : Graph) =
+    let titlePadding (graph : Graph) =
         let sf = Graph.canvasSizeOf graph / canvasSize
         graph.Title
         |> Option.map (fun _ -> (graph.TitleStyle.FontSize + graph.LayoutSpacing.TitlePadding) * sf)
@@ -131,8 +131,9 @@ module internal Layout =
 
     let private formatRampValue (v : float) =
         if v = 0.0 then "0"
-        elif abs v >= 1000.0 || (abs v < 0.01 && v <> 0.0) then sprintf "%.2g" v
-        else sprintf "%.3g" v
+        elif abs v < 0.01 then sprintf "%.2g" v
+        elif abs v < 1000.0 then sprintf "%.3g" v
+        else formatNumber (sprintf "%.4g") v
 
     let private rampMinMax (series : Series) =
         match series.Kind with
@@ -237,10 +238,10 @@ module internal Layout =
         | TitleAlignment.Center -> Middle
         | TitleAlignment.Right -> End
 
-    let titleElement (title : string) (fontSize : float) (alignment : TitleAlignment) (padding : GraphPadding) (cs : float) =
+    let titleElement (title : string) (fontSize : float) (alignment : TitleAlignment) (color : Color) (padding : GraphPadding) (cs : float) =
         let sf = cs / canvasSize
         Text.create (Point.ofFloats (cs / 2.0, -padding.Top + titleTopInset * sf)) title
         |> Text.withFontSize fontSize
         |> Text.withAnchor (titleAnchor alignment)
         |> Text.withBaseline HangingBaseline
-        |> Element.createWithStyle (Style.empty |> Style.withFillPen Pen.black)
+        |> Element.createWithStyle (Style.empty |> Style.withFill color)

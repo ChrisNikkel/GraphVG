@@ -3020,10 +3020,120 @@ module CanvasScalingTests =
         let bars =
             Regex.Matches(GraphVG.toSvg graph, "<rect[^>]* y=\"([^\"]*)\" width=\"[^\"]*\" height=\"([^\"]*)\"")
             |> Seq.map (fun m -> float m.Groups.[1].Value, float m.Groups.[2].Value)
-            |> Seq.tail
             |> List.ofSeq
+            |> List.skip 2 // the clip path and the background
         Assert.Equal(4, bars.Length)
         Assert.All(bars, fun (y, height) -> Assert.True(y >= 0.0 && y + height <= 1000.0))
         // The two negative bars meet end to end instead of overlapping.
         let (firstY, firstHeight), (secondY, _) = bars.[1], bars.[3]
         Assert.InRange(secondY, firstY + firstHeight - 0.01, firstY + firstHeight + 0.01)
+
+module GalleryDefectTests =
+
+    open System.Text.RegularExpressions
+
+    let private firstPolygon (svg : string) =
+        Regex.Match(svg, "<polygon[^>]*points=\"([^\"]*)\"").Groups.[1].Value.Split([| ' '; ',' |], System.StringSplitOptions.RemoveEmptyEntries)
+        |> Array.map float
+        |> Array.chunkBySize 2
+        |> Array.map (fun pair -> pair.[0], pair.[1])
+        |> List.ofArray
+
+    [<Fact>]
+    let ``area fills down to zero`` () =
+        let graph = Graph.create [ Series.area [ 1.0, 2.0; 2.0, 4.0; 3.0, 3.0 ] ] (0.0, 4.0) (0.0, 5.0)
+        let outline = GraphVG.toSvg graph |> firstPolygon
+        Assert.Equal<(float * float) list>([ 750.0, 1000.0; 250.0, 1000.0 ], outline |> List.skip 3)
+
+    [<Fact>]
+    let ``area that doubles back is drawn as given`` () =
+        let graph = Graph.create [ Series.area [ 1.0, 2.0; 3.0, 2.0; 3.0, 1.0; 1.0, 1.0 ] ] (0.0, 4.0) (0.0, 5.0)
+        Assert.Equal(4, (GraphVG.toSvg graph |> firstPolygon).Length)
+
+    [<Fact>]
+    let ``automatic range includes the whole area stack`` () =
+        let graph =
+            Graph.createWithSeries (Series.stackedArea [ 0.0, 5.0; 1.0, 6.0 ])
+            |> Graph.addSeries (Series.stackedArea [ 0.0, 5.0; 1.0, 7.0 ])
+        let lowest, highest = Scale.domain graph.YScale
+        Assert.True(lowest <= 0.0 && highest >= 13.0)
+
+    let private textY (label : string) (svg : string) =
+        let m = Regex.Match(svg, sprintf "<text[^>]* y=\"([^\"]*)\"[^>]*>%s<" label)
+        Assert.True(m.Success, sprintf "no text %s" label)
+        float m.Groups.[1].Value
+
+    [<Fact>]
+    let ``top legend sits between the title and the plot`` () =
+        let svg =
+            Graph.createWithSeries (Series.line [ 0.0, 0.0; 1.0, 1.0 ] |> Series.withLabel "Entry")
+            |> Graph.withTitle "Heading"
+            |> Graph.withLegend (Legend.create LegendTop)
+            |> GraphVG.toSvg
+        Assert.True(textY "Entry" svg - textY "Heading" svg >= 12.0)
+        Assert.True(textY "Entry" svg < 0.0)
+
+    [<Fact>]
+    let ``title uses the theme's axis color`` () =
+        let svg theme =
+            Graph.createWithSeries (Series.line [ 0.0, 0.0; 1.0, 1.0 ])
+            |> Graph.withTheme theme
+            |> Graph.withTitle "Heading"
+            |> GraphVG.toSvg
+        let tag theme = Regex.Match(svg theme, "<text[^>]*>Heading<").Value
+        Assert.NotEqual<string>(tag Theme.light, tag Theme.dark)
+
+    [<Fact>]
+    let ``series are clipped to the plot and every clip reference resolves`` () =
+        let line = Series.line [ 0.0, 0.0; 1.0, 50.0 ]
+        let single = Graph.create [ line ] (0.0, 1.0) (0.0, 1.0)
+        let grid =
+            Graph.createWithSeries (line |> Series.withPanel 0 0)
+            |> Graph.addSeries (Series.scatter [ 0.0, 0.0; 1.0, 1.0 ] |> Series.withPanel 0 1)
+            |> Graph.withLayout (Grid(1, 2))
+        for graph in [ single; grid ] do
+            let svg = GraphVG.toSvg graph
+            let found pattern = Regex.Matches(svg, pattern) |> Seq.map (fun m -> m.Groups.[1].Value) |> Set.ofSeq
+            let references = found "url\\(#([^)]*)\\)"
+            Assert.NotEmpty references
+            Assert.Equal<Set<string>>(references, found "<clipPath id=\"([^\"]*)\"")
+
+    [<Fact>]
+    let ``radar outlines are not filled`` () =
+        let svg = RadarChart.create [ { Axes = [ "A"; "B"; "C" ]; Values = [ 1.0; 2.0; 3.0 ] } ] |> RadarChart.toSvg
+        let outlines = Regex.Matches(svg, "<polyline[^>]*>") |> Seq.map (fun m -> m.Value) |> List.ofSeq
+        Assert.NotEmpty outlines
+        Assert.All(outlines, fun outline -> Assert.Contains("fill-opacity=\"0\"", outline))
+
+    [<Fact>]
+    let ``waterfall starting total counts toward the running total`` () =
+        let svg =
+            Graph.create [ Series.waterfall [ 0.0, 120.0; 1.0, 45.0; 2.0, 0.0 ] |> Series.withTotalAt [ 0.0; 2.0 ] ] (-1.0, 3.0) (0.0, 200.0)
+            |> GraphVG.toSvg
+        let tops =
+            Regex.Matches(svg, "<rect[^>]* y=\"([^\"]*)\" width=\"[^\"]*\" height=\"([^\"]*)\"")
+            |> Seq.map (fun m -> float m.Groups.[1].Value, float m.Groups.[2].Value)
+            |> List.ofSeq
+            |> List.skip 2 // the clip path and the background
+        Assert.Equal<(float * float) list>([ 400.0, 600.0; 175.0, 225.0; 175.0, 825.0 ], tops)
+
+    [<Fact>]
+    let ``tooltips are not placed outside the plot`` () =
+        let svg =
+            Graph.create [ Series.scatter [ 0.5, 0.5; 0.5, 9.0 ] |> Series.withTooltip (fun (_, y) -> sprintf "value %g" y) ] (0.0, 1.0) (0.0, 1.0)
+            |> GraphVG.toSvg
+        Assert.Contains("value 0.5", svg)
+        Assert.DoesNotContain("value 9", svg)
+
+    [<Theory>]
+    [<InlineData(0.0, "0")>]
+    [<InlineData(2024.0, "2024")>]
+    [<InlineData(10000.0, "10,000")>]
+    [<InlineData(-1500000.0, "-1,500,000")>]
+    [<InlineData(1e18, "1e+18")>]
+    let ``large tick labels use thousands separators`` (value : float, expected : string) =
+        let scale = Scale.linear (value, value + max 1.0 (abs value)) (0.0, 1000.0)
+        let axis = { Axis.create Bottom scale with Ticks = TickCount 1 }
+        let label =
+            Regex.Match(Axis.toElements Theme.light axis |> List.map string |> String.concat "", "<text[^>]*>([^<]*)<").Groups.[1].Value
+        Assert.Equal(expected, label)

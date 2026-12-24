@@ -26,7 +26,7 @@ let barChartGraph =
     |> Graph.withTitle "Quarterly Revenue by Product"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
-        Some (Axis.create Bottom xScale |> Axis.withTicks 4 |> Axis.withTickFormat quarterFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
+        Some (Axis.create Bottom xScale |> Axis.withRoundTicks 4 |> Axis.withTickFormat quarterFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
         Some (Axis.create Left yScale |> Axis.withTicks 5 |> Axis.withLabel "$M"))
     |> Graph.withLegend (Legend.create LegendTop)
 
@@ -45,16 +45,18 @@ let waterfallGraph =
     let labelFormatter value =
         labels |> Array.tryItem (int value) |> Option.defaultValue ""
     let xScale = Scale.linear (-0.5, 6.5) (0.0, CommonMath.canvasSize)
-    let yScale = Scale.linear (0.0, 165.0) (CommonMath.canvasSize, 0.0)
+    let yScale = Scale.linear (0.0, 200.0) (CommonMath.canvasSize, 0.0)
     Series.waterfall points
     |> Series.withTotalAt [ 0.0; 6.0 ]
     |> Series.withLabel "Cash ($M)"
     |> Graph.createWithSeries
+    |> Graph.withXScale xScale
+    |> Graph.withYScale yScale
     |> Graph.withTheme Theme.light
     |> Graph.withTitle "Annual Cash Flow Bridge"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
-        Some (Axis.create Bottom xScale |> Axis.withTicks 7 |> Axis.withTickFormat labelFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
+        Some (Axis.create Bottom xScale |> Axis.withRoundTicks 7 |> Axis.withTickFormat labelFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel),
         Some (Axis.create Left yScale |> Axis.withTicks 5 |> Axis.withLabel "$M"))
 
 let parallelSetsGraph =
@@ -107,4 +109,4 @@ let horizontalBarGraph =
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
         Some (Axis.create Bottom xScale |> Axis.withTicks 5 |> Axis.withTickFormat (sprintf "%.1fh") |> Axis.withLabel "Hours per day"),
-        Some (Axis.create Left yScale |> Axis.withTicks 7 |> Axis.withTickFormat catFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel))
+        Some (Axis.create Left yScale |> Axis.withRoundTicks 7 |> Axis.withTickFormat catFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel))

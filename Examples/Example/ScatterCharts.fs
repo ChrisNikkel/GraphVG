@@ -98,10 +98,10 @@ let heatmapGraph =
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
         Some (Axis.create Bottom (Scale.linear (-0.5, 23.5) (0.0, CommonMath.canvasSize))
-              |> Axis.withTicks 24
+              |> Axis.withRoundTicks 8
               |> Axis.withTickFormat (fun h -> if h = 0.0 then "12a" elif h = 12.0 then "12p" elif h < 12.0 then sprintf "%ga" h else sprintf "%gp" (h - 12.0))
               |> Axis.hideBoundsTick),
         Some (Axis.create Left (Scale.linear (-0.5, 6.5) (CommonMath.canvasSize, 0.0))
-              |> Axis.withTicks 7
+              |> Axis.withRoundTicks 7
               |> Axis.withTickFormat (fun d -> [| "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat"; "Sun" |].[int d])
               |> Axis.hideBoundsTick))

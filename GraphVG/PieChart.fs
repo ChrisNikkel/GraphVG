@@ -153,8 +153,8 @@ module PieChart =
                 if not isDonut then []
                 else
                     let totalText =
-                        if total = Math.Floor total then sprintf "%.0f" total
-                        else sprintf "%.4g" total
+                        if total = Math.Floor total then formatNumber (sprintf "%.0f") total
+                        else formatNumber (sprintf "%.4g") total
                     let totalFontSize = innerR * 0.45
                     [ Text.create (Point.ofFloats (cx, cy)) totalText
                       |> Text.withFontSize totalFontSize

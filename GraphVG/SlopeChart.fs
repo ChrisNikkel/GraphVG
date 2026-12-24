@@ -75,7 +75,7 @@ module SlopeChart =
 
         // Value formatting
         let fmtVal (v : float) =
-            if v = Math.Floor v then sprintf "%.0f" v else sprintf "%.4g" v
+            formatNumber (if v = Math.Floor v then sprintf "%.0f" else sprintf "%.4g") v
 
         // Column header labels
         let colStyle = Style.empty |> Style.withFillPen axisPen
