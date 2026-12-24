@@ -3137,3 +3137,105 @@ module GalleryDefectTests =
         let label =
             Regex.Match(Axis.toElements Theme.light axis |> List.map string |> String.concat "", "<text[^>]*>([^<]*)<").Groups.[1].Value
         Assert.Equal(expected, label)
+
+module LabelFitTests =
+
+    open System.Text.RegularExpressions
+
+    type private Label =
+        {
+            X : float
+            Y : float
+            Size : float
+            Anchor : string
+            Content : string
+        }
+
+    let private labels (svg : string) =
+        let attribute name tag = Regex.Match(tag, sprintf " %s=\"([^\"]*)\"" name).Groups.[1].Value
+        Regex.Matches(svg, "(<text[^>]*>)([^<]*)<")
+        |> Seq.map (fun m ->
+            let tag = m.Groups.[1].Value
+            {
+                X = float (attribute "x" tag)
+                Y = float (attribute "y" tag)
+                Size = float (attribute "font-size" tag)
+                Anchor = attribute "text-anchor" tag
+                Content = m.Groups.[2].Value
+            })
+        |> List.ofSeq
+
+    let private horizontalExtent label =
+        let width = CommonMath.estimatedTextWidth label.Size label.Content
+        match label.Anchor with
+        | "end" -> label.X - width, label.X
+        | "middle" -> label.X - width / 2.0, label.X + width / 2.0
+        | _ -> label.X, label.X + width
+
+    let private assertInsideView (svg : string) =
+        let view = Regex.Match(svg, "viewBox=\"([^\"]*)\"").Groups.[1].Value.Split([| ' '; ',' |], System.StringSplitOptions.RemoveEmptyEntries) |> Array.map float
+        let found = labels svg
+        Assert.NotEmpty found
+        Assert.All(found, fun label ->
+            let left, right = horizontalExtent label
+            Assert.True(left >= view.[0] - 0.01 && right <= view.[0] + view.[2] + 0.01, sprintf "%A outside %A" label view))
+
+    let private bulletNamed (name : string) : BulletData =
+        {
+            Label = Some name
+            Actual = 5.0
+            Target = 6.0
+            Ranges = [ { Threshold = 10.0; Label = None } ]
+        }
+
+    [<Theory>]
+    [<InlineData(1, 8)>]
+    [<InlineData(3, 14)>]
+    [<InlineData(3, 90)>]
+    [<InlineData(30, 20)>]
+    let ``bullet labels stay in view`` (rows : int, labelLength : int) =
+        List.replicate rows (bulletNamed (String.replicate labelLength "W"))
+        |> Series.bullet
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertInsideView
+
+    [<Theory>]
+    [<InlineData(6)>]
+    [<InlineData(60)>]
+    let ``parallel sets labels stay in view`` (labelLength : int) =
+        let name = String.replicate labelLength "W"
+        Series.parallelSets [ name; "Middle"; name ] [ [ name; "a"; name ], 2.0; [ "b"; "c"; "d" ], 1.0 ]
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertInsideView
+
+    [<Fact>]
+    let ``parallel sets dimension names sit below the title`` () =
+        let found =
+            Series.parallelSets [ "One"; "Two" ] [ [ "a"; "b" ], 1.0 ]
+            |> Graph.createWithSeries
+            |> Graph.withTitle "Heading"
+            |> GraphVG.toSvg
+            |> labels
+        let named content = found |> List.find (fun label -> label.Content = content)
+        Assert.True((named "One").Y >= (named "Heading").Y + (named "Heading").Size)
+
+    [<Theory>]
+    [<InlineData(1.0)>]
+    [<InlineData(300.0)>]
+    [<InlineData(900.0)>]
+    let ``funnel labels fit inside their stage or sit beside it in view`` (last : float) =
+        let svg = Series.funnel [ "Visitors", 1000.0; "Completed purchases", last ] |> Graph.createWithSeries |> GraphVG.toSvg
+        assertInsideView svg
+        let label = labels svg |> List.find (fun found -> found.Content = "Completed purchases")
+        let stageHalfWidth = last / 1000.0 * 820.0 / 2.0
+        let left, right = horizontalExtent label
+        Assert.True((left >= 500.0 - stageHalfWidth && right <= 500.0 + stageHalfWidth) || left >= 500.0 + stageHalfWidth)
+
+    [<Fact>]
+    let ``funnel with many stages keeps labels apart`` () =
+        let names = [ for stage in 1 .. 25 -> sprintf "Stage %d" stage ]
+        let found = names |> List.map (fun name -> name, 100.0) |> Series.funnel |> Graph.createWithSeries |> GraphVG.toSvg |> labels
+        for upper, lower in found |> List.pairwise do
+            Assert.True(lower.Y - upper.Y >= (lower.Size + upper.Size) / 2.0 * 0.8)

@@ -205,7 +205,7 @@ module internal Layout =
             |> List.map (axisPadding graph.LayoutSpacing)
             |> List.fold sumPadding emptyPadding
         let raw =
-            [ fromAxes; titlePadding graph; legendPadding graph; heatmapRampPadding graph ]
+            [ fromAxes; titlePadding graph; legendPadding graph; heatmapRampPadding graph; Graph.parallelSetsPadding graph ]
             |> List.fold sumPadding emptyPadding
         {
             Top = max outerMargin raw.Top

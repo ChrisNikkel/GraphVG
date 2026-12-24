@@ -37,6 +37,9 @@ All notable changes to GraphVG will be documented in this file.
 - Grid lines, titles, and labels no longer shrink or vanish when values reach the millions
 - `Series.area` fills down to zero instead of joining its first and last points; outlines that double back in x are drawn as given
 - `LegendTop` sits below the title instead of on top of it, and bottom and right legends clear the axis labels
+- Bullet chart labels are a readable size and no longer run off the left edge
+- Parallel sets category labels are no longer cut off, and dimension names no longer overlap the title
+- Funnel labels that don't fit inside a narrow stage are drawn beside it
 - Radar charts are no longer filled solid black
 - Waterfall total bars include their own value, so an opening balance counts
 - Tooltips on right-axis series line up with their points

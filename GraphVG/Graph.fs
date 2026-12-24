@@ -395,6 +395,39 @@ module Graph =
             ])
         |> List.concat
 
+    let private parallelNodeWidth = canvasSize * 0.012
+    let private parallelLabelGap = canvasSize * 0.006
+    let private parallelLabelFontSize = canvasSize * 0.011
+    let private parallelTitleFontSize = canvasSize * 0.012
+    let private parallelTitleGap = canvasSize * 0.004
+
+    /// Room outside the canvas for the outer category labels and the dimension names.
+    let internal parallelSetsPadding (graph : Graph) : GraphPadding =
+        let sf = canvasSizeOf graph / canvasSize
+        let paddingFor (dimensions : string list) (flows : ParallelFlow list) =
+            let lastIndex = dimensions.Length - 1
+            let sideWidth index =
+                let widestCategory =
+                    flows
+                    |> List.choose (fun flow -> List.tryItem index flow.Path)
+                    |> List.map (estimatedTextWidth parallelLabelFontSize)
+                    |> List.fold max 0.0
+                let categoryExtent = parallelNodeWidth / 2.0 + parallelLabelGap + widestCategory
+                (max categoryExtent (estimatedTextWidth parallelTitleFontSize dimensions.[index] / 2.0) + parallelLabelGap) * sf
+            {
+                Top = (parallelTitleFontSize + 2.0 * parallelTitleGap) * sf
+                Right = sideWidth lastIndex
+                Bottom = 0.0
+                Left = sideWidth 0
+            }
+        graph.Series
+        |> List.tryPick (fun series ->
+            match series.Kind with
+            | ParallelSets(dimensions, flows) when series.Visible && dimensions.Length >= 2 && not flows.IsEmpty ->
+                Some (paddingFor dimensions flows)
+            | _ -> None)
+        |> Option.defaultValue { Top = 0.0; Right = 0.0; Bottom = 0.0; Left = 0.0 }
+
     /// How far marks may extend past the plot edge before being clipped, so points and thick lines
     /// on the edge stay whole. None for charts that fill the canvas and place labels outside it.
     let private clipMargin (series : Series) =
@@ -917,11 +950,11 @@ module Graph =
                     let numDims = dimensions.Length
                     if numDims < 2 || flows.IsEmpty then []
                     else
-                        let nodeWidth = canvasSize * 0.012 * sf
+                        let nodeWidth = parallelNodeWidth * sf
                         let nodeGap = canvasSize * 0.006 * sf
-                        let labelGap = canvasSize * 0.006 * sf
-                        let labelFontSize = canvasSize * 0.011 * sf
-                        let titleFontSize = canvasSize * 0.012 * sf
+                        let labelGap = parallelLabelGap * sf
+                        let labelFontSize = parallelLabelFontSize * sf
+                        let titleFontSize = parallelTitleFontSize * sf
 
                         let dimX d = cs * float d / float (numDims - 1)
 
@@ -992,7 +1025,7 @@ module Graph =
                         let titleElements =
                             [ for d in 0 .. numDims - 1 do
                                 let x = dimX d
-                                yield Text.create (Point.ofFloats (x, -titleFontSize - canvasSize * 0.004 * sf)) dimensions.[d]
+                                yield Text.create (Point.ofFloats (x, -titleFontSize - parallelTitleGap * sf)) dimensions.[d]
                                     |> Text.withFontSize titleFontSize
                                     |> Text.withAnchor Middle
                                     |> Text.withBaseline HangingBaseline
@@ -1076,9 +1109,12 @@ module Graph =
                         let totalHeight = cs - 2.0 * topPad
                         let stageHeight = (totalHeight - float (n - 1) * gap) / float n
                         let cx = cs / 2.0
-                        let labelFontSize = canvasSize * 0.028 * sf
-                        let valueFontSize = canvasSize * 0.018 * sf
-                        let textStyle = Style.empty |> Style.withFill (Color.ofName White)
+                        let largestLabelFontSize = canvasSize * 0.028 * sf
+                        let largestValueFontSize = canvasSize * 0.018 * sf
+                        let largestTextHeight = largestLabelFontSize * 2.2
+                        let sideGap = canvasSize * 0.012 * sf
+                        let insideStyle = Style.empty |> Style.withFill (Color.ofName White)
+                        let besideStyle = Style.empty |> Style.withFill graph.Theme.AxisPen.Color
                         values
                         |> List.mapi (fun i value ->
                             let topWidth = (value / maxValue) * cs * maxWidthFraction
@@ -1101,18 +1137,32 @@ module Graph =
                                 ]
                                 |> Element.createWithStyle fillStyle
                             let stageName = labels |> List.tryItem i |> Option.defaultValue ""
-                            let nameEl =
-                                Text.create (Point.ofFloats (cx, yMid - valueFontSize * 0.5)) stageName
-                                |> Text.withFontSize labelFontSize
-                                |> Text.withAnchor Middle
+                            let valueText = formatNumber (sprintf "%g") value
+                            let textWidth =
+                                max (estimatedTextWidth largestLabelFontSize stageName) (estimatedTextWidth largestValueFontSize valueText)
+                                |> max epsilon
+                            let narrowestWidth =
+                                let textShare = min 1.0 (0.5 + largestTextHeight / stageHeight / 2.0)
+                                min topWidth (topWidth + (bottomWidth - topWidth) * textShare)
+                            let widestAtText = max topWidth bottomWidth
+                            let insideFit = (narrowestWidth - sideGap) / textWidth
+                            let besideFit = ((cs - widestAtText) / 2.0 - 2.0 * sideGap) / textWidth
+                            // Text goes beside a stage that is too narrow for it, where white would not show.
+                            let isInside = insideFit >= 1.0 || insideFit >= besideFit
+                            let fit = (if isInside then insideFit else besideFit) |> min (stageHeight / largestTextHeight) |> min 1.0
+                            let labelFontSize = largestLabelFontSize * fit
+                            let valueFontSize = largestValueFontSize * fit
+                            let textX, anchor, textStyle =
+                                if isInside then cx, Middle, insideStyle
+                                else cx + widestAtText / 2.0 + sideGap, Start, besideStyle
+                            let textAt y fontSize text =
+                                Text.create (Point.ofFloats (textX, y)) text
+                                |> Text.withFontSize fontSize
+                                |> Text.withAnchor anchor
                                 |> Text.withBaseline CentralBaseline
                                 |> Element.createWithStyle textStyle
-                            let valueEl =
-                                Text.create (Point.ofFloats (cx, yMid + labelFontSize * 0.75)) (formatNumber (sprintf "%g") value)
-                                |> Text.withFontSize valueFontSize
-                                |> Text.withAnchor Middle
-                                |> Text.withBaseline CentralBaseline
-                                |> Element.createWithStyle textStyle
+                            let nameEl = textAt (yMid - valueFontSize * 0.5) labelFontSize stageName
+                            let valueEl = textAt (yMid + labelFontSize * 0.75) valueFontSize valueText
                             [ trapezoid; nameEl; valueEl ])
                         |> List.concat
                 | Treemap labels ->
@@ -1165,10 +1215,18 @@ module Graph =
                     if bullets.IsEmpty then []
                     else
                         let n = bullets.Length
-                        let labelAreaW = cs * 0.22
+                        let rowH = cs / float n
+                        let largestFontSize = min (canvasSize * 0.024 * sf) (rowH * 0.22)
+                        let widestLabel =
+                            bullets
+                            |> List.choose (fun b -> b.Label)
+                            |> List.map (estimatedTextWidth largestFontSize)
+                            |> List.fold max 0.0
+                        // Labels get the room they need, up to 40% of the width; longer ones shrink to fit.
+                        let labelAreaW = min widestLabel (cs * 0.4)
+                        let labelFontSize = if widestLabel > labelAreaW then largestFontSize * labelAreaW / widestLabel else largestFontSize
                         let barAreaX = labelAreaW + cs * 0.02
                         let barAreaW = cs - barAreaX - cs * 0.02
-                        let rowH = cs / float n
                         let barH = rowH * 0.28
                         let actualH = rowH * 0.16
                         let tickH = rowH * 0.44
@@ -1181,7 +1239,6 @@ module Graph =
                             |> max epsilon
                         let toX v = barAreaX + v / maxThreshold * barAreaW
                         let seriesPen = Theme.penForSeries i graph.Theme
-                        let labelFontSize = rowH * 0.22 * sf
                         bullets
                         |> List.mapi (fun i b ->
                             let cy = (float i + 0.5) * rowH

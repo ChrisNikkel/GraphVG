@@ -63,7 +63,6 @@ From comparing GraphVG with the demo galleries of Plotly.NET, Vega-Lite, Chart.j
 ### Bugs
 
 - **REQ-34: Log scales in subplots.** Panels always use linear scales and ignore `Graph.withXScale` / `withYScale`.
-- **REQ-49: Labels cut off or oversized.** Bullet chart labels are huge and run off the left edge, parallel sets labels are cut off on both sides (and a dimension name overlaps the title), and funnel labels are unreadable on narrow stages (white on white).
 - **REQ-50: Ticks beyond a category range.** `Axis.withTicks` over a half-step range such as `(0.5, 4.5)` puts labels between bars; `Axis.withRoundTicks` avoids it until REQ-36 lands.
 
 ### Chart basics
