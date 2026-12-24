@@ -2,16 +2,16 @@
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <Authors>Chris Nikkel</Authors>
     <Product>GraphVG</Product>
-    <Description>Generate SVG graphs and charts in F# using SharpVG</Description>
+    <Description>Generate charts as SVG or HTML in F#: line, bar, scatter, area, heatmap, histogram, box, violin, pie, radar, treemap, sunburst, candlestick and more, with themes, legends and subplots.</Description>
     <Copyright>Copyright © Chris Nikkel 2026</Copyright>
     <Summary>An F# library for generating SVG-based graphs and charts built on SharpVG</Summary>
     <NeutralLanguage>en-US</NeutralLanguage>
     <Title>GraphVG</Title>
     <PackageId>GraphVG</PackageId>
-    <PackageTags>Graphics, F#, SVG, charts, graphs, data visualization</PackageTags>
+    <PackageTags>fsharp svg charts graphs plotting data-visualization</PackageTags>
     <PackageProjectUrl>https://github.com/ChrisNikkel/GraphVG</PackageProjectUrl>
     <PackageRepositoryUrl>https://github.com/ChrisNikkel/GraphVG</PackageRepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -19,14 +19,17 @@
     <RootNamespace>GraphVG</RootNamespace>
     <AssemblyName>GraphVG</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <GeneratePackageOnBuild Condition="'$(Configuration)' == 'Release'">true</GeneratePackageOnBuild>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageReleaseNotes>See CHANGELOG.md at https://github.com/ChrisNikkel/GraphVG/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\README.md" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="CommonMath.fs" />
@@ -47,7 +50,9 @@
     <Compile Include="SlopeChart.fs" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="SharpVG" Version="1.1.0" />
+    <PackageReference Include="SharpVG" Version="1.1.1" />
+    <!-- Lowest supported FSharp.Core. Without this, consumers must match the SDK the package was built with. -->
+    <PackageReference Update="FSharp.Core" Version="8.0.100" />
     <PackageReference Include="MathNet.Symbolics" Version="0.25.0" />
   </ItemGroup>
 </Project>

@@ -75,7 +75,7 @@ Example data in `Examples/` must come from one of two sources only:
 
 ### SharpVG — source and usage
 
-SharpVG is the only dependency. Source is available in two places:
+SharpVG is the rendering dependency. Source is available in two places:
 
 - **Local checkout**: `~/Code/SharpVG` — read this to understand available types and functions before writing any rendering code
 - **GitHub**: [https://github.com/ChrisNikkel/SharpVG](https://github.com/ChrisNikkel/SharpVG)

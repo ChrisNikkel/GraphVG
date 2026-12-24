@@ -41,3 +41,6 @@ jobs:
 
       - name: Test
         run: dotnet test "${{ steps.solution.outputs.path }}" --configuration Release --no-build
+
+      - name: Package smoke test (install into a fresh app on the lowest supported FSharp.Core)
+        run: .github/scripts/package-smoke-test.sh

@@ -13,9 +13,15 @@ _[Pull requests](https://github.com/ChrisNikkel/GraphVG/pulls) and [suggestions]
 - Build graphs with an F#-first API instead of writing raw SVG by hand.
 - Generate clean SVG output that can be embedded anywhere HTML/SVG is supported.
 - Compose charts from reusable pieces: scales, axes, series, themes, annotations, and legends.
-- Supports common chart types out of the box: line, scatter, and area.
+- Supports many chart types out of the box, from line, scatter, area, and bar charts to heatmaps, treemaps, and radar charts.
 - Supports linear and logarithmic scales.
-- Minimal dependency footprint: GraphVG depends on SharpVG only.
+- Small dependency footprint: SharpVG for rendering and MathNet.Symbolics for plotting expressions.
+
+## Installation
+
+```bash
+dotnet add package GraphVG
+```
 
 ## GraphVG Goals
 
@@ -72,13 +78,13 @@ let response =
     points
     |> Series.line
     |> Series.withLabel "Response"
-    |> Series.withStrokeWidth (Length.ofFloat 3.0)
+    |> Series.withStrokeWidth 3.0
 
 let samples =
     points
     |> Series.scatter
     |> Series.withLabel "Samples"
-    |> Series.withPointRadius (Length.ofFloat 6.0)
+    |> Series.withPointRadius 6.0
 
 let xScale = Scale.log (1.0, 100.0) (0.0, CommonMath.canvasSize) 10.0
 let yScale = Scale.linear (0.0, 5.0) (CommonMath.canvasSize, 0.0)

@@ -4,17 +4,26 @@ All notable changes to GraphVG will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 ### Security
 - `Plot.parse` now returns `Error` for expressions that could hang or crash the process: longer than 1000 characters, nested more than 64 levels deep, or containing constants too large to compute (e.g. `9^9^9^9`)
 - `Plot.roots` and `Plot.autoRange` no longer loop forever on narrow domains at large magnitudes
-- Titles, labels, legends, and annotations are now XML-escaped (via SharpVG 1.1.0), closing a script-injection hole when rendering untrusted text. **Behavior change:** pass plain text; pre-escaped entities such as `&amp;` are now shown literally
+- Titles, labels, legends, and annotations are now XML-escaped (via SharpVG), closing a script-injection hole when rendering untrusted text. **Behavior change:** pass plain text; pre-escaped entities such as `&amp;` are now shown literally
 - Characters that XML forbids are removed from the output, so they can no longer make the SVG invalid
 
 ### Changed
-- Requires SharpVG 1.1.0 (previously 0.1.0)
+- Requires SharpVG 1.1.1 (previously 0.1.0), which has breaking API changes for code that also uses SharpVG directly
+- The NuGet page has its own README with an example and the list of chart types
 - `Plot.parse` now returns `Error` for variables other than `x`; previously these parsed and then threw when sampled
 
+### Added
+- Symbol package (`.snupkg`) with Source Link, so debuggers can step into GraphVG source
+
 ### Fixed
+- The package now requires `FSharp.Core` 8.0.100 or later, so it works with the default setup on the .NET 8 and 9 SDKs
+- `dotnet pack` now always rebuilds first instead of sometimes packaging an outdated DLL
+- The README example compiles again
 - `Plot.roots` and `Plot.autoRange` no longer throw when bisection lands on an undefined value, and `Plot.roots` no longer reports such a point as a root (e.g. `1/x` when the midpoint is exactly 0)
 - NaN and infinite data points no longer corrupt the axes or reach the SVG: they are skipped, treated as zero in stacked, pie, funnel, and treemap series, and drawn as a break in `SegmentedLine`
 
