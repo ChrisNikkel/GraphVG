@@ -4,7 +4,7 @@ open SharpVG
 open CommonMath
 
 /// Padding computation and SVG element primitives that directly derive from padding geometry.
-module Layout =
+module internal Layout =
 
     // ── Padding helpers ───────────────────────────────────────────────────────
 

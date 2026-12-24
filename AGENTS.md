@@ -25,7 +25,7 @@ Tests/             # xUnit test suite
 
 ## Git
 
-Do not commit changes automatically. Always wait for the user to review and explicitly request a commit.
+Keep `main` on GitHub up to date with good changes. Once the build and tests pass, commit directly to `main`, push, and check that CI passes. Do not create feature branches. Publishing to NuGet is a separate step that needs an explicit request.
 
 ## Documentation Wiki
 

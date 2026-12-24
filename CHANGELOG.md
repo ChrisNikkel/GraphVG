@@ -14,6 +14,7 @@ All notable changes to GraphVG will be documented in this file.
 
 ### Changed
 - Requires SharpVG 1.1.1 (previously 0.1.0), which has breaking API changes for code that also uses SharpVG directly
+- The `Layout` module is now internal; use `LayoutSpacing` and `Graph.withLayoutSpacing` to control spacing
 - The NuGet page has its own README with an example and the list of chart types
 - `Plot.parse` now returns `Error` for variables other than `x`; previously these parsed and then threw when sampled
 
