@@ -43,6 +43,12 @@ let examples =
             Render = fun () -> GraphVG.toSvg LineCharts.bandGraph
         }
         {
+            FileName = "date-axis.html"
+            Title = "Date Axis"
+            Description = "Fictional daily orders over six months — ticks land on calendar months, chosen automatically from the date range."
+            Render = fun () -> GraphVG.toSvg LineCharts.dailyOrdersGraph
+        }
+        {
             FileName = "log-scale.html"
             Title = "Log Scale"
             Description = "Logarithmic x-axis with explicit axis configuration and tick formatting."

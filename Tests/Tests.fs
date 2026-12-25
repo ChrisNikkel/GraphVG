@@ -3328,3 +3328,93 @@ module PlotSizeTests =
             |> Graph.withTitleStyle (TitleStyle.create 16.0 titleAlignment)
             |> GraphVG.toSvg
         Assert.Equal(expected, float (Regex.Match(svg, "<text[^>]* x=\"([^\"]*)\"[^>]*>Heading<").Groups.[1].Value))
+
+module DateTicksProbe =
+
+    /// Tick values read back from the grid lines of a public axis, in data units.
+    let ticks target (first, last) =
+        let scale = Scale.linear (first, last) (0.0, 1000.0)
+        let labels = Axis.create Bottom scale |> Axis.withDateTicks target |> Axis.withTickFormat (fun value -> value.ToString("R")) |> Axis.formattedTickLabels
+        labels |> List.map float
+
+module CategoryAndDateAxisTests =
+
+    open System
+    open System.Text.RegularExpressions
+
+    let private texts (svg : string) =
+        Regex.Matches(svg, "<text[^>]* x=\"([^\"]*)\" y=\"([^\"]*)\"[^>]*>([^<]*)<")
+        |> Seq.map (fun m -> m.Groups.[3].Value, (float m.Groups.[1].Value, float m.Groups.[2].Value))
+        |> Map.ofSeq
+
+    let private dateLabels target (first : DateTime) (last : DateTime) =
+        Axis.create Bottom (Scale.linear (Axis.dateValue first, Axis.dateValue last) (0.0, 1000.0))
+        |> Axis.withDateTicks target
+        |> Axis.formattedTickLabels
+
+    [<Fact>]
+    let ``category names sit under their bars`` () =
+        let labels =
+            Series.byCategory [ 3.0; 5.0; 4.0; 2.0 ]
+            |> Series.bar
+            |> Graph.createWithSeries
+            |> Graph.withXCategories [ "North"; "South"; "East"; "West" ]
+            |> GraphVG.toSvg
+            |> texts
+        Assert.Equal<float list>([ 125.0; 375.0; 625.0; 875.0 ], [ "North"; "South"; "East"; "West" ] |> List.map (fun name -> fst labels.[name]))
+
+    [<Fact>]
+    let ``row names run from top to bottom`` () =
+        let labels =
+            Series.byRow [ 3.0; 5.0 ] |> Series.horizontalBar |> Graph.createWithSeries |> Graph.withYCategories [ "First"; "Second" ] |> GraphVG.toSvg |> texts
+        Assert.Equal<float list>([ 250.0; 750.0 ], [ "First"; "Second" ] |> List.map (fun name -> snd labels.[name]))
+
+    [<Fact>]
+    let ``categories survive adding a series and resizing`` () =
+        let graph =
+            Graph.createWithSeries (Series.bar (Series.byCategory [ 3.0; 5.0 ]))
+            |> Graph.withXCategories [ "a"; "b" ]
+            |> Graph.addSeries (Series.bar (Series.byCategory [ 30.0; 50.0 ]))
+            |> Graph.withSize 1600.0 500.0
+        Assert.Equal((0.5, 2.5), Scale.domain graph.XScale)
+        Assert.True(snd (Scale.domain graph.YScale) >= 50.0)
+        Assert.Equal(graph.YScale, graph.YAxis.Value.Scale)
+        let labels = GraphVG.toSvg graph |> texts
+        Assert.Equal(400.0, fst labels.["a"])
+
+    [<Fact>]
+    let ``date axis follows a longer series`` () =
+        let from (year : int) = Series.line (Series.byDate [ DateTime(year, 1, 1), 1.0; DateTime(year + 1, 1, 1), 2.0 ])
+        let graph = Graph.createWithSeries (from 2020) |> Graph.withXDates |> Graph.addSeries (from 2024)
+        Assert.Contains("2025", graph.XAxis.Value |> Axis.formattedTickLabels)
+
+    [<Fact>]
+    let ``date ticks land on calendar boundaries`` () =
+        Assert.Equal<string list>([ "2020"; "2021"; "2022"; "2023"; "2024" ], dateLabels 5 (DateTime(2019, 6, 1)) (DateTime(2024, 6, 1)))
+        Assert.Equal<string list>([ "Jan 2024"; "Feb 2024"; "Mar 2024"; "Apr 2024" ], dateLabels 4 (DateTime(2024, 1, 1)) (DateTime(2024, 4, 20)))
+        Assert.Equal<string list>([ "Feb 28"; "Feb 29"; "Mar 1" ], dateLabels 2 (DateTime(2024, 2, 28)) (DateTime(2024, 3, 1)))
+        Assert.Equal<string list>([ "18:00"; "Mar 5"; "06:00" ], dateLabels 2 (DateTime(2024, 3, 4, 18, 0, 0)) (DateTime(2024, 3, 5, 6, 0, 0)))
+
+    [<Fact>]
+    let ``week ticks are Mondays`` () =
+        let scale = Scale.linear (Axis.dateValue (DateTime(2024, 5, 1)), Axis.dateValue (DateTime(2024, 6, 10))) (0.0, 1000.0)
+        let labels = Axis.create Bottom scale |> Axis.withDateTicks 6 |> Axis.formattedTickLabels
+        Assert.Equal<string list>([ "May 6"; "May 13"; "May 20"; "May 27"; "Jun 3"; "Jun 10" ], labels)
+
+    [<Property>]
+    let ``date ticks are in range, increasing and near the target`` (startDay : int) (length : FsCheck.PositiveInt) (count : FsCheck.PositiveInt) =
+        let target = 2 + count.Get % 12
+        let first = float (startDay % 700000 |> abs) - 600000.0
+        let last = first + float length.Get * 0.37
+        let ticks = DateTicksProbe.ticks target (first, last)
+        ticks |> List.forall (fun tick -> tick >= first && tick <= last)
+        && ticks |> List.pairwise |> List.forall (fun (earlier, later) -> earlier < later)
+        && ticks.Length <= target * 3 + 1
+
+    [<Theory>]
+    [<InlineData(Double.NaN, 1.0)>]
+    [<InlineData(5.0, 5.0)>]
+    [<InlineData(-1e300, 1e300)>]
+    [<InlineData(0.0, 1e-9)>]
+    let ``odd date ranges do not fail`` (first : float, last : float) =
+        Assert.True((DateTicksProbe.ticks 6 (first, last)).Length < 50)

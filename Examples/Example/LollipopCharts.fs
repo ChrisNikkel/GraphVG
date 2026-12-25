@@ -4,20 +4,21 @@ open GraphVG
 
 // Fictional quarterly customer satisfaction scores by department.
 let satisfactionGraph =
-    Series.lollipop [ 1.0, 87.0; 2.0, 74.0; 3.0, 91.0; 4.0, 68.0; 5.0, 83.0; 6.0, 95.0 ]
+    Series.byCategory [ 87.0; 74.0; 91.0; 68.0; 83.0; 95.0 ]
+    |> Series.lollipop
     |> Series.withLabel "Score"
     |> Graph.createWithSeries
+    |> Graph.withXCategories [ "Billing"; "Sales"; "Support"; "Shipping"; "Returns"; "Repairs" ]
     |> Graph.withTheme Theme.light
     |> Graph.withTitle "Customer Satisfaction by Department"
 
 // Fictional average monthly rainfall — horizontal lollipop variant.
 let rainfallGraph =
-    Series.horizontalLollipop
-        [ 62.0, 1.0; 54.0, 2.0; 71.0, 3.0; 88.0, 4.0
-          113.0, 5.0; 97.0, 6.0; 45.0, 7.0; 38.0, 8.0
-          51.0, 9.0; 73.0, 10.0; 90.0, 11.0; 68.0, 12.0 ]
+    Series.byRow [ 62.0; 54.0; 71.0; 88.0; 113.0; 97.0; 45.0; 38.0; 51.0; 73.0; 90.0; 68.0 ]
+    |> Series.horizontalLollipop
     |> Series.withLabel "Rainfall (mm)"
     |> Graph.createWithSeries
+    |> Graph.withYCategories [ "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep"; "Oct"; "Nov"; "Dec" ]
     |> Graph.withTheme Theme.light
     |> Graph.withTitle "Average Monthly Rainfall"
 

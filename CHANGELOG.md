@@ -27,6 +27,9 @@ All notable changes to GraphVG will be documented in this file.
 - `Plot.parse` now returns `Error` for variables other than `x`; previously these parsed and then threw when sampled
 
 ### Added
+- Category axes: `Graph.withXCategories` and `Graph.withYCategories` name the positions, with `Series.byCategory` and `Series.byRow` to build the points
+- Date axes: `Graph.withXDates` ticks on months, days, or hours to suit the range, with `Series.byDate` to build the points
+- `Axis.withLabeledTicks`, `Axis.withCategories`, and `Axis.withDateTicks` for finer control
 - `Graph.withSize`: set the width and height of the plot area, for wide or tall charts
 - `Axis.withRoundTicks` and `Scale.roundTicks`: round ticks with a target count
 - Symbol package (`.snupkg`) with Source Link, so debuggers can step into GraphVG source

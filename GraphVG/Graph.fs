@@ -188,9 +188,21 @@ module Graph =
             match stackedRange effectiveLeft with
             | Some (lowest, highest) -> min lowest (fst leftRange), max highest (snd leftRange)
             | None -> leftRange
-        let newXScale = Scale.linear (applyPolicy graph.DomainPolicy domain) (pixelRangeOf graph.XScale)
-        let newYScale = Scale.linear (applyPolicy graph.DomainPolicy adjustedRange) (pixelRangeOf graph.YScale)
-        let xAxis, yAxis = defaultAxes newXScale newYScale
+        // Category and date axes were chosen for the data, so they outlive a new series.
+        let isLabeled axis = match axis.Ticks with LabeledTicks _ -> true | _ -> false
+        let isKept axis = isLabeled axis || (match axis.Ticks with DateTicks _ -> true | _ -> false)
+        let rescale (axis : Axis option) scale newDomain =
+            match axis with
+            | Some labeled when isLabeled labeled -> scale
+            | _ -> Scale.linear (applyPolicy graph.DomainPolicy newDomain) (pixelRangeOf scale)
+        let newXScale = rescale graph.XAxis graph.XScale domain
+        let newYScale = rescale graph.YAxis graph.YScale adjustedRange
+        let defaultXAxis, defaultYAxis = defaultAxes newXScale newYScale
+        let anyKept = [ graph.XAxis; graph.YAxis ] |> List.choose id |> List.exists isKept
+        let refresh (axis : Axis option) scale fallback =
+            if anyKept then axis |> Option.map (fun current -> { current with Scale = scale }) else fallback
+        let xAxis = refresh graph.XAxis newXScale defaultXAxis
+        let yAxis = refresh graph.YAxis newYScale defaultYAxis
         {
             graph with
                 XScale = newXScale
@@ -246,6 +258,42 @@ module Graph =
                 YAxis = graph.YAxis |> Option.map resizeAxis
                 RightAxis = graph.RightAxis |> Option.map resizeAxis
         }
+
+    /// Moves an axis that crosses the plot to its edge, where category and date labels leave it room.
+    let private toEdge position (axis : Axis option) =
+        axis
+        |> Option.map (fun current ->
+            match current.Position with
+            | HorizontalAt _ | VerticalAt _ ->
+                { current with
+                    Position = position
+                    HideOriginTick = false
+                    HideOriginLabel = false }
+            | _ -> current)
+
+    let private categoryDomain (names : string list) = 0.5, float (max 1 names.Length) + 0.5
+
+    /// Names the x positions 1, 2, 3, … and fits the x axis to them. See Series.byCategory.
+    let withXCategories (names : string list) (graph : Graph) =
+        let xScale = Scale.linear (categoryDomain names) (0.0, graph.Width)
+        { graph with
+            XScale = xScale
+            XAxis = Some (Axis.create Bottom xScale |> Axis.withCategories names)
+            YAxis = graph.YAxis |> toEdge AxisPosition.Left }
+
+    /// Names the y positions 1, 2, 3, … from top to bottom and fits the y axis to them. See Series.byRow.
+    let withYCategories (names : string list) (graph : Graph) =
+        let yScale = Scale.linear (categoryDomain names) (0.0, graph.Height)
+        { graph with
+            YScale = yScale
+            XAxis = graph.XAxis |> toEdge Bottom
+            YAxis = Some (Axis.create AxisPosition.Left yScale |> Axis.withCategories names) }
+
+    /// Labels the x axis with dates. The x values must come from Series.byDate or Axis.dateValue.
+    let withXDates (graph : Graph) =
+        { graph with
+            XAxis = Some (Axis.create Bottom graph.XScale |> Axis.withDateTicks 6)
+            YAxis = graph.YAxis |> toEdge AxisPosition.Left }
 
     let withTheme theme graph = { graph with Theme = theme }
     let withDefaultTheme theme graph = { graph with Theme = theme }

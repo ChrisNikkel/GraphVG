@@ -11,6 +11,7 @@ CHANGELOG.md       # Human-readable history; update when a requirement is implem
 GraphVG/           # Main library (net8.0)
   CommonMath.fs    # canvasSize, GraphPadding type, estimatedTextWidth, pure float math
   Scale.fs         # Data-to-pixel mapping (Linear, Log)
+  DateTicks.fs     # Dates on a numeric axis: conversion, calendar ticks, labels
   Series.fs        # Data series type (Scatter, Line, Area)
   Theme.fs         # Visual styling (pens, colors, grid)
   Axis.fs          # Axis rendering (ticks, labels, grid lines)

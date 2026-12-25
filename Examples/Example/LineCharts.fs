@@ -201,3 +201,23 @@ let logScaleGraph =
         Some (Axis.create Bottom xScale |> Axis.withTickFormat (fun v -> sprintf "10^%.0f" (Math.Log10 v)) |> Axis.withLabel "Input Scale"),
         Some (Axis.create Left yScale |> Axis.withLabel "Response"))
     |> Graph.withLegend (Legend.create LegendRight)
+
+// Fictional daily orders at an online shop: steady growth, a weekly rhythm, and a spring sale.
+let dailyOrdersGraph =
+    let firstDay = DateTime(2025, 1, 6)
+    let orders =
+        [ for day in 0 .. 180 ->
+            let trend = 120.0 + float day * 0.45
+            let weekend = if day % 7 >= 5 then -28.0 else 0.0
+            let sale = 90.0 * Math.Exp(-(float (day - 95) ** 2.0) / 18.0)
+            let wobble = 9.0 * Math.Sin(float day * 1.7)
+            firstDay.AddDays(float day), Math.Round(trend + weekend + sale + wobble) ]
+    Series.byDate orders
+    |> Series.line
+    |> Series.withStrokeWidth 2.0
+    |> Graph.createWithSeries
+    |> Graph.withXDates
+    |> Graph.withTheme Theme.light
+    |> Graph.withTitle "Daily Orders, First Half of 2025"
+    |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
+    |> Graph.withSize 1400.0 700.0

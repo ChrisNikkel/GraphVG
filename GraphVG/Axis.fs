@@ -17,6 +17,8 @@ type AxisTicks =
     | TickCount    of int
     | RoundTicks of target: int // round values; the target count is approximate
     | TickInterval of float     // spacing in data units
+    | LabeledTicks of (float * string) list // exact positions, each with its own text
+    | DateTicks of target: int // calendar boundaries on a date axis; the target count is approximate
 
 type Axis =
     {
@@ -76,6 +78,22 @@ module Axis =
     let withTickInterval interval (axis : Axis) =
         { axis with Ticks = TickInterval interval }
 
+    /// Ticks at exactly these positions, each with its own text.
+    let withLabeledTicks labels (axis : Axis) =
+        { axis with Ticks = LabeledTicks labels }
+
+    /// Names the positions 1, 2, 3, … in order.
+    let withCategories names (axis : Axis) =
+        axis |> withLabeledTicks (names |> List.mapi (fun index name -> float (index + 1), name))
+
+    /// The axis value of a date: days since 1970-01-01, ignoring any time zone.
+    let dateValue (date : System.DateTime) =
+        DateTicks.toValue date
+
+    /// Ticks on round times, days, months, or years, aiming for roughly this many.
+    let withDateTicks target (axis : Axis) =
+        { axis with Ticks = DateTicks target }
+
     let withLabel label (axis : Axis) =
         { axis with Label = Some label }
 
@@ -134,6 +152,10 @@ module Axis =
         match axis.Ticks with
         | TickCount count -> Scale.ticks axis.Scale count
         | RoundTicks target -> Scale.roundTicks axis.Scale target
+        | LabeledTicks labels ->
+            let first, last = Scale.domain axis.Scale
+            labels |> List.map fst |> List.filter (fun value -> value >= min first last && value <= max first last)
+        | DateTicks target -> DateTicks.ticks target (Scale.domain axis.Scale)
         | TickInterval interval ->
             let lower, upper = Scale.domain axis.Scale
             let first = ceil (lower / interval) * interval
@@ -166,7 +188,13 @@ module Axis =
             [ boxRect ]
 
     let private formatValue (axis : Axis) =
-        axis.TickFormat |> Option.defaultValue (formatNumber (sprintf "%.4g"))
+        let formatDefault =
+            match axis.Ticks with
+            | LabeledTicks labels ->
+                fun value -> labels |> List.tryFind (fst >> isNear value) |> Option.map snd |> Option.defaultValue ""
+            | DateTicks target -> DateTicks.format target (Scale.domain axis.Scale)
+            | _ -> formatNumber (sprintf "%.4g")
+        axis.TickFormat |> Option.defaultValue formatDefault
 
     let formattedTickLabels (axis : Axis) =
         let formatter = formatValue axis

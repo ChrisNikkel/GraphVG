@@ -65,14 +65,11 @@ From comparing GraphVG with the demo galleries of Plotly.NET, Vega-Lite, Chart.j
 ### Bugs
 
 - **REQ-34: Log scales in subplots.** Panels always use linear scales and ignore `Graph.withXScale` / `withYScale`.
-- **REQ-50: Ticks beyond a category range.** `Axis.withTicks` over a half-step range such as `(0.5, 4.5)` puts labels between bars; `Axis.withRoundTicks` avoids it until REQ-36 lands.
 
 ### Chart basics
 
-- **REQ-36: Category axis.** Name the categories directly instead of writing a tick formatter over numeric positions.
-- **REQ-37: Date axis.** Accept `DateTime` and tick on days, months, or years.
 - **REQ-38: Value labels.** Show values on bars, stacked bars, and heatmap cells without one annotation per value.
-- **REQ-39: Subplot titles and shared axes.** A title per panel, and an option for panels to share scales.
+- **REQ-39: Subplot titles and shared axes.** A title per panel, and an option for panels to share scales. Panels should also honor category and date axes, which they ignore today.
 - **REQ-40: Accessibility text.** SVG `<title>` and `<desc>` for screen readers.
 
 ### Series

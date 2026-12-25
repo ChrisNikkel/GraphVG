@@ -166,6 +166,18 @@ module Series =
     let streamgraph points =
         create Streamgraph points
 
+    /// Points for vertical charts over named categories: x is 1, 2, 3, … Pair with Graph.withXCategories.
+    let byCategory (values : float list) =
+        values |> List.mapi (fun index value -> float (index + 1), value)
+
+    /// Points for horizontal charts over named categories: y is 1, 2, 3, … Pair with Graph.withYCategories.
+    let byRow (values : float list) =
+        values |> List.mapi (fun index value -> value, float (index + 1))
+
+    /// Points over time: x is days since 1970-01-01. Pair with Graph.withXDates.
+    let byDate (values : (System.DateTime * float) list) =
+        values |> List.map (fun (date, value) -> DateTicks.toValue date, value)
+
     let bar points =
         create Bar points
 

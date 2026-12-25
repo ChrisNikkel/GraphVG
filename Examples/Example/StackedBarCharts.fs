@@ -16,11 +16,12 @@ let revenueGraph =
     Graph.createWithSeries software
     |> Graph.addSeries services
     |> Graph.addSeries hardware
+    |> Graph.withXCategories [ "Q1"; "Q2"; "Q3"; "Q4" ]
     |> Graph.withTheme Theme.light
     |> Graph.withTitle "Quarterly Revenue by Product Line"
     |> Graph.withLegend (Legend.create LegendTop)
 
-// Normalized stacked bar — fictional energy mix by country (% share).
+// Normalized stacked bar — energy mix of fictional countries (% share).
 let energyMixGraph =
     let fossil =
         Series.normalizedStackedBar [ 1.0, 68.0; 2.0, 52.0; 3.0, 41.0; 4.0, 29.0; 5.0, 75.0 ]
@@ -34,6 +35,7 @@ let energyMixGraph =
     Graph.createWithSeries fossil
     |> Graph.addSeries nuclear
     |> Graph.addSeries renewable
+    |> Graph.withXCategories [ "Arden"; "Belmora"; "Corvia"; "Dalmar"; "Estara" ]
     |> Graph.withTheme Theme.dark
     |> Graph.withTitle "Energy Mix by Country (% share)"
     |> Graph.withLegend (Legend.create LegendTop)
