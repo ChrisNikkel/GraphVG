@@ -52,11 +52,6 @@ module internal Layout =
         |> Option.defaultValue tickExtent
 
     let private axisPadding (spacing : LayoutSpacing) (axis : Axis) =
-        let cs =
-            match axis.Scale with
-            | Scale.Linear(_, (r1, r2)) -> max (abs r1) (abs r2)
-            | Scale.Log(_, (r1, r2), _) -> max (abs r1) (abs r2)
-        let sf = cs / canvasSize
         let maximumTickLabelWidth =
             Axis.formattedTickLabels axis
             |> List.map (estimatedTextWidth axis.FontSize)
@@ -64,34 +59,32 @@ module internal Layout =
         match axis.Position with
         | Top ->
             let tickExtent = horizontalTickExtent (topTickLabelGap spacing) axis
-            (max tickExtent (horizontalLabelExtent (topAxisLabelGap spacing) tickExtent axis)) * sf |> paddingWithTop
+            max tickExtent (horizontalLabelExtent (topAxisLabelGap spacing) tickExtent axis) |> paddingWithTop
         | Bottom ->
             let tickExtent = horizontalTickExtent (bottomTickLabelGap spacing) axis
-            (max tickExtent (horizontalLabelExtent (bottomAxisLabelGap spacing) tickExtent axis)) * sf |> paddingWithBottom
+            max tickExtent (horizontalLabelExtent (bottomAxisLabelGap spacing) tickExtent axis) |> paddingWithBottom
         | AxisPosition.Left ->
             let tickGap = verticalTickLabelGap spacing
             let tickExtent = verticalTickExtent tickGap maximumTickLabelWidth axis
-            (max tickExtent (verticalLabelExtent tickGap spacing.AxisLabelPadding maximumTickLabelWidth tickExtent axis)) * sf |> paddingWithLeft
+            max tickExtent (verticalLabelExtent tickGap spacing.AxisLabelPadding maximumTickLabelWidth tickExtent axis) |> paddingWithLeft
         | AxisPosition.Right ->
             let tickGap = verticalTickLabelGap spacing
             let tickExtent = verticalTickExtent tickGap maximumTickLabelWidth axis
-            (max tickExtent (verticalLabelExtent tickGap spacing.AxisLabelPadding maximumTickLabelWidth tickExtent axis)) * sf |> paddingWithRight
+            max tickExtent (verticalLabelExtent tickGap spacing.AxisLabelPadding maximumTickLabelWidth tickExtent axis) |> paddingWithRight
         | HorizontalAt _
         | VerticalAt _ -> emptyPadding
 
     // ── Title padding ─────────────────────────────────────────────────────────
 
     let titlePadding (graph : Graph) =
-        let sf = Graph.canvasSizeOf graph / canvasSize
         graph.Title
-        |> Option.map (fun _ -> (graph.TitleStyle.FontSize + graph.LayoutSpacing.TitlePadding) * sf)
+        |> Option.map (fun _ -> (graph.TitleStyle.FontSize + graph.LayoutSpacing.TitlePadding))
         |> Option.defaultValue 0.0
         |> paddingWithTop
 
     // ── Legend padding ────────────────────────────────────────────────────────
 
     let private legendPadding (graph : Graph) =
-        let sf = Graph.canvasSizeOf graph / canvasSize
         match graph.Legend with
         | None -> emptyPadding
         | Some legend ->
@@ -102,16 +95,16 @@ module internal Layout =
                 match legend.Position with
                 | LegendHidden -> emptyPadding
                 | LegendLeft ->
-                    (Legend.legendOuterMargin + Legend.swatchWidth + Legend.swatchLabelGap + maxLabelWidth + Legend.legendOuterMargin) * sf
+                    Legend.legendOuterMargin + Legend.swatchWidth + Legend.swatchLabelGap + maxLabelWidth + Legend.legendOuterMargin
                     |> paddingWithLeft
                 | LegendRight ->
-                    (Legend.legendOuterMargin + Legend.swatchWidth + Legend.swatchLabelGap + maxLabelWidth + Legend.legendOuterMargin) * sf
+                    Legend.legendOuterMargin + Legend.swatchWidth + Legend.swatchLabelGap + maxLabelWidth + Legend.legendOuterMargin
                     |> paddingWithRight
                 | LegendTop ->
-                    (Legend.legendOuterMargin + Legend.swatchHeight + Legend.legendOuterMargin) * sf
+                    Legend.legendOuterMargin + Legend.swatchHeight + Legend.legendOuterMargin
                     |> paddingWithTop
                 | LegendBottom ->
-                    (Legend.legendOuterMargin + Legend.swatchHeight + Legend.legendOuterMargin) * sf
+                    Legend.legendOuterMargin + Legend.swatchHeight + Legend.legendOuterMargin
                     |> paddingWithBottom
 
     // ── Heatmap color ramp ────────────────────────────────────────────────────
@@ -147,7 +140,6 @@ module internal Layout =
         | _ -> 0.0, 1.0
 
     let private heatmapRampPadding (graph : Graph) =
-        let sf = Graph.canvasSizeOf graph / canvasSize
         match heatSeries graph with
         | [] -> emptyPadding
         | first :: _ ->
@@ -156,20 +148,18 @@ module internal Layout =
                 [ formatRampValue minVal; formatRampValue maxVal ]
                 |> List.map (estimatedTextWidth rampFontSize)
                 |> List.max
-            (rampMargin + rampBarWidth + rampLabelGap + maxLabelWidth + rampMargin) * sf
+            rampMargin + rampBarWidth + rampLabelGap + maxLabelWidth + rampMargin
             |> paddingWithRight
 
     let heatmapRampElements (axisPen : Pen) (graph : Graph) : Element list =
-        let cs = Graph.canvasSizeOf graph
-        let sf = cs / canvasSize
         match heatSeries graph with
         | [] -> []
         | first :: _ ->
             let minVal, maxVal = rampMinMax first
             let colorScale = first.ColorScale |> Option.defaultValue (Theme.defaultHeatmapColorScale minVal maxVal)
-            let rampX = cs + rampMargin * sf
-            let labelX = rampX + rampBarWidth * sf + rampLabelGap * sf
-            let segH = cs / float rampSegments
+            let rampX = graph.Width + rampMargin
+            let labelX = rampX + rampBarWidth + rampLabelGap
+            let segH = graph.Height / float rampSegments
             let rampEls =
                 [ 0 .. rampSegments - 1 ]
                 |> List.map (fun i ->
@@ -179,17 +169,17 @@ module internal Layout =
                     let color = colorScale value
                     Rect.create
                         (Point.ofFloats (rampX, float i * segH))
-                        (Area.ofFloats (rampBarWidth * sf, segH + sf))
+                        (Area.ofFloats (rampBarWidth, segH + 1.0))
                     |> Element.createWithStyle (Style.empty |> Style.withFill color))
             let textStyle = Style.empty |> Style.withFillPen axisPen
             let maxLabel =
                 Text.create (Point.ofFloats (labelX, segH / 2.0)) (formatRampValue maxVal)
-                |> Text.withFontSize (rampFontSize * sf)
+                |> Text.withFontSize rampFontSize
                 |> Text.withBaseline CentralBaseline
                 |> Element.createWithStyle textStyle
             let minLabel =
-                Text.create (Point.ofFloats (labelX, cs - segH / 2.0)) (formatRampValue minVal)
-                |> Text.withFontSize (rampFontSize * sf)
+                Text.create (Point.ofFloats (labelX, graph.Height - segH / 2.0)) (formatRampValue minVal)
+                |> Text.withFontSize rampFontSize
                 |> Text.withBaseline CentralBaseline
                 |> Element.createWithStyle textStyle
             rampEls @ [ maxLabel; minLabel ]
@@ -197,8 +187,7 @@ module internal Layout =
     // ── Combined padding ──────────────────────────────────────────────────────
 
     let graphPadding (graph : Graph) =
-        let sf = Graph.canvasSizeOf graph / canvasSize
-        let outerMargin = graph.LayoutSpacing.OuterMargin * sf
+        let outerMargin = graph.LayoutSpacing.OuterMargin
         let fromAxes =
             [ graph.XAxis; graph.YAxis; graph.RightAxis ]
             |> List.choose id
@@ -216,19 +205,19 @@ module internal Layout =
 
     // ── SVG element primitives ────────────────────────────────────────────────
 
-    let viewBoxForPadding (padding : GraphPadding) (cs : float) =
+    let viewBoxForPadding (padding : GraphPadding) (width : float, height : float) =
         ViewBox.create
             (Point.ofFloats (-padding.Left, -padding.Top))
-            (Area.ofFloats (cs + padding.Left + padding.Right, cs + padding.Top + padding.Bottom))
+            (Area.ofFloats (width + padding.Left + padding.Right, height + padding.Top + padding.Bottom))
 
-    let backgroundElement (backgroundColor : Color) (padding : GraphPadding) (cs : float) =
+    let backgroundElement (backgroundColor : Color) (padding : GraphPadding) (width : float, height : float) =
         Rect.create
             (Point.ofFloats (-padding.Left, -padding.Top))
-            (Area.ofFloats (cs + padding.Left + padding.Right, cs + padding.Top + padding.Bottom))
+            (Area.ofFloats (width + padding.Left + padding.Right, height + padding.Top + padding.Bottom))
         |> Element.createWithStyle (Style.empty |> Style.withFill backgroundColor)
 
-    let plotBackground (color : Color) (cs : float) =
-        Rect.create Point.origin (Area.ofFloats (cs, cs))
+    let plotBackground (color : Color) (width : float, height : float) =
+        Rect.create Point.origin (Area.ofFloats (width, height))
         |> Element.createWithStyle (Style.empty |> Style.withFill color)
 
     let private titleTopInset = canvasSize * 0.006
@@ -238,9 +227,13 @@ module internal Layout =
         | TitleAlignment.Center -> Middle
         | TitleAlignment.Right -> End
 
-    let titleElement (title : string) (fontSize : float) (alignment : TitleAlignment) (color : Color) (padding : GraphPadding) (cs : float) =
-        let sf = cs / canvasSize
-        Text.create (Point.ofFloats (cs / 2.0, -padding.Top + titleTopInset * sf)) title
+    let titleElement (title : string) (fontSize : float) (alignment : TitleAlignment) (color : Color) (padding : GraphPadding) (width : float) =
+        let titleX =
+            match alignment with
+            | TitleAlignment.Left -> 0.0
+            | TitleAlignment.Center -> width / 2.0
+            | TitleAlignment.Right -> width
+        Text.create (Point.ofFloats (titleX, -padding.Top + titleTopInset)) title
         |> Text.withFontSize fontSize
         |> Text.withAnchor (titleAnchor alignment)
         |> Text.withBaseline HangingBaseline

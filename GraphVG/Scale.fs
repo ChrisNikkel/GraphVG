@@ -37,6 +37,13 @@ module Scale =
         | Linear((d1, d2), _) -> d1, d2
         | Log((d1, d2), _, _) -> d1, d2
 
+    /// Stretches the pixel range over the given length, keeping its direction.
+    let internal withLength length scale =
+        let fit (first, last) = if first <= last then 0.0, length else length, 0.0
+        match scale with
+        | Linear(domain, range) -> Linear(domain, fit range)
+        | Log(domain, range, base') -> Log(domain, fit range, base')
+
     let ticks scale count =
         match scale with
         | Linear((domainMin, domainMax), _) ->

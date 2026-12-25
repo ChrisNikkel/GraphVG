@@ -155,14 +155,13 @@ module Axis =
         (if showsTick axis value then [ tickElement ] else []) @
         (if showsLabel axis value then [ labelElement ] else [])
 
-    let private spineElements pen (axis : Axis) startPoint endPoint =
+    let private spineElements (width, height) pen (axis : Axis) startPoint endPoint =
         match axis.SpineStyle with
         | Full -> [ mkLine pen startPoint endPoint ]
         | Hidden -> []
         | Box ->
-            let cs = axisCanvasSize axis
             let boxRect =
-                Rect.create (Point.ofFloats (0.0, 0.0)) (Area.ofFloats (cs, cs))
+                Rect.create (Point.ofFloats (0.0, 0.0)) (Area.ofFloats (width, height))
                 |> Element.createWithStyle (strokeStyle pen)
             [ boxRect ]
 
@@ -183,7 +182,7 @@ module Axis =
             |> (fun ls -> if ls.IsEmpty then 0 else List.max ls)
         float maxChars * axis.FontSize * 0.6
 
-    let private horizontalAxisElements pen (axis : Axis) y tickDirection tickBaseline tickLabelOffset axisLabelBaseline axisLabelOffset =
+    let private horizontalAxisElements size pen (axis : Axis) y tickDirection tickBaseline tickLabelOffset axisLabelBaseline axisLabelOffset =
         let bounds = axisBounds axis
         let formatter = formatValue axis
         let ticks =
@@ -200,9 +199,9 @@ module Axis =
             |> Option.map (fun body ->
                 mkLabel axis.FontSize pen Middle axisLabelBaseline body (Point.ofFloats (bounds.MidPixel, y + axisLabelOffset)))
             |> Option.toList
-        spineElements pen axis (Point.ofFloats (bounds.StartPixel, y)) (Point.ofFloats (bounds.EndPixel, y)) @ ticks @ axisLabel
+        spineElements size pen axis (Point.ofFloats (bounds.StartPixel, y)) (Point.ofFloats (bounds.EndPixel, y)) @ ticks @ axisLabel
 
-    let private verticalAxisElements pen (axis : Axis) x tickDirection labelAnchor labelOffset axisLabelAnchor axisLabelOffset =
+    let private verticalAxisElements size pen (axis : Axis) x tickDirection labelAnchor labelOffset axisLabelAnchor axisLabelOffset =
         let bounds = axisBounds axis
         let formatter = formatValue axis
         let ticks =
@@ -222,12 +221,16 @@ module Axis =
                 mkLabel axis.FontSize pen axisLabelAnchor CentralBaseline body (Point.ofFloats (labelX, labelY))
                 |> Element.withTransform (Transform.createRotate (tickDirection * 90.0) (Length.ofFloat labelX) (Length.ofFloat labelY)))
             |> Option.toList
-        spineElements pen axis (Point.ofFloats (x, bounds.StartPixel)) (Point.ofFloats (x, bounds.EndPixel)) @ ticks @ axisLabel
+        spineElements size pen axis (Point.ofFloats (x, bounds.StartPixel)) (Point.ofFloats (x, bounds.EndPixel)) @ ticks @ axisLabel
 
     let private isHorizontalAxis (axis : Axis) =
         match axis.Position with
         | Bottom | Top | HorizontalAt _ -> true
         | Left | Right | VerticalAt _ -> false
+
+    /// Stretches the axis over a plot of the given size.
+    let internal fitTo width height (axis : Axis) =
+        { axis with Scale = Scale.withLength (if isHorizontalAxis axis then width else height) axis.Scale }
 
     /// Grid lines spanning the given pixel extent of the other axis.
     let internal toGridElementsWithin (extentStart, extentEnd) theme (axis : Axis) =
@@ -241,73 +244,78 @@ module Axis =
                 if isHorizontalAxis axis then mkLine gridPen (Point.ofFloats (pixel, extentStart)) (Point.ofFloats (pixel, extentEnd))
                 else mkLine gridPen (Point.ofFloats (extentStart, pixel)) (Point.ofFloats (extentEnd, pixel)))
 
+    /// Grid lines across a whole plot of the given size.
+    let internal toGridElementsOnCanvas (width, height) theme (axis : Axis) =
+        toGridElementsWithin (0.0, (if isHorizontalAxis axis then height else width)) theme axis
+
     let toGridElements theme (axis : Axis) =
         toGridElementsWithin (0.0, axisCanvasSize axis) theme axis
 
-    /// Renders with sizes relative to the given canvas, for axes that cover only part of it.
-    let internal toElementsOnCanvas cs theme (spacing : LayoutSpacing) (axis : Axis) =
+    /// Renders for a plot of the given size, which the axis itself may only partly cover.
+    let internal toElementsOnCanvas (width, height) theme (spacing : LayoutSpacing) (axis : Axis) =
         let pen = theme.AxisPen
-        let sf = cs / canvasSize
-        let scaledAxis = { axis with TickLength = axis.TickLength * sf; FontSize = axis.FontSize * sf }
-        let tlPad = spacing.TickLabelPadding * sf
-        let alPad = spacing.AxisLabelPadding * sf
+        let tlPad = spacing.TickLabelPadding
+        let alPad = spacing.AxisLabelPadding
         match axis.Position with
         | Bottom ->
             horizontalAxisElements
+                (width, height)
                 pen
-                scaledAxis
-                cs
+                axis
+                height
                 1.0
                 HangingBaseline
-                (tlPad - 2.0 * sf)
+                (tlPad - 2.0)
                 HangingBaseline
-                (scaledAxis.TickLength + scaledAxis.FontSize + alPad + 2.0 * sf)
+                (axis.TickLength + axis.FontSize + alPad + 2.0)
 
         | Top ->
             horizontalAxisElements
+                (width, height)
                 pen
-                scaledAxis
+                axis
                 0.0
                 -1.0
                 AlphabeticBaseline
-                (-(tlPad - 1.0 * sf))
+                (-(tlPad - 1.0))
                 AlphabeticBaseline
-                (-scaledAxis.TickLength - scaledAxis.FontSize - alPad)
+                (-axis.TickLength - axis.FontSize - alPad)
 
         | Left ->
-            let maxTickWidth = estimatedTickLabelWidth axis * sf
+            let maxTickWidth = estimatedTickLabelWidth axis
             let labelOffset = tlPad
             let gap = alPad
-            verticalAxisElements pen scaledAxis 0.0 -1.0 End labelOffset Middle (-(scaledAxis.TickLength + labelOffset + maxTickWidth + scaledAxis.FontSize / 2.0 + gap))
+            verticalAxisElements (width, height) pen axis 0.0 -1.0 End labelOffset Middle (-(axis.TickLength + labelOffset + maxTickWidth + axis.FontSize / 2.0 + gap))
 
         | Right ->
-            let maxTickWidth = estimatedTickLabelWidth axis * sf
+            let maxTickWidth = estimatedTickLabelWidth axis
             let labelOffset = tlPad
             let gap = alPad
-            verticalAxisElements pen scaledAxis cs 1.0 Start labelOffset Start (scaledAxis.TickLength + labelOffset + maxTickWidth + scaledAxis.FontSize / 2.0 + gap)
+            verticalAxisElements (width, height) pen axis width 1.0 Start labelOffset Start (axis.TickLength + labelOffset + maxTickWidth + axis.FontSize / 2.0 + gap)
 
         | HorizontalAt y ->
             horizontalAxisElements
+                (width, height)
                 pen
-                scaledAxis
+                axis
                 y
                 1.0
                 HangingBaseline
-                (tlPad - 2.0 * sf)
+                (tlPad - 2.0)
                 HangingBaseline
-                (scaledAxis.TickLength + scaledAxis.FontSize + alPad + 2.0 * sf)
+                (axis.TickLength + axis.FontSize + alPad + 2.0)
 
         | VerticalAt x ->
-            let leftSide = x <= cs / 2.0
+            let leftSide = x <= width / 2.0
             let anchor = if leftSide then Start else End
             let tickSign = if leftSide then 1.0 else -1.0
-            let maxTickWidth = estimatedTickLabelWidth axis * sf
+            let maxTickWidth = estimatedTickLabelWidth axis
             let labelOffset = tlPad
             let gap = alPad
-            verticalAxisElements pen scaledAxis x tickSign anchor labelOffset anchor (tickSign * (scaledAxis.TickLength + labelOffset + maxTickWidth + scaledAxis.FontSize / 2.0 + gap))
+            verticalAxisElements (width, height) pen axis x tickSign anchor labelOffset anchor (tickSign * (axis.TickLength + labelOffset + maxTickWidth + axis.FontSize / 2.0 + gap))
 
     let toElementsWithSpacing theme (spacing : LayoutSpacing) (axis : Axis) =
-        toElementsOnCanvas (axisCanvasSize axis) theme spacing axis
+        toElementsOnCanvas (axisCanvasSize axis, axisCanvasSize axis) theme spacing axis
 
     let toElements theme (axis : Axis) =
         toElementsWithSpacing theme LayoutSpacing.defaults axis

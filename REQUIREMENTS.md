@@ -58,6 +58,8 @@ let activity =
 
 ## Gap analysis backlog (2026-12-24)
 
+GraphVG has no formal release until this list is feature complete, so breaking API changes are fine.
+
 From comparing GraphVG with the demo galleries of Plotly.NET, Vega-Lite, Chart.js, Observable Plot, ECharts, Matplotlib, and ScottPlot. Listed in priority order within each group.
 
 ### Bugs
@@ -67,7 +69,6 @@ From comparing GraphVG with the demo galleries of Plotly.NET, Vega-Lite, Chart.j
 
 ### Chart basics
 
-- **REQ-35: Chart width and height.** Charts are always square. Allow a wide or tall aspect ratio.
 - **REQ-36: Category axis.** Name the categories directly instead of writing a tick formatter over numeric positions.
 - **REQ-37: Date axis.** Accept `DateTime` and tick on days, months, or years.
 - **REQ-38: Value labels.** Show values on bars, stacked bars, and heatmap cells without one annotation per value.

@@ -2999,18 +2999,6 @@ module CanvasScalingTests =
         Assert.Equal<float list>(sizes (titled 8.0), sizes (titled maximum))
 
     [<Fact>]
-    let ``pens and title grow with a larger custom canvas`` () =
-        let graph = titled 8.0
-        let xScale = Scale.linear (Scale.domain graph.XScale) (0.0, 3000.0)
-        let yScale = Scale.linear (Scale.domain graph.YScale) (3000.0, 0.0)
-        let large =
-            graph
-            |> Graph.withXScale xScale
-            |> Graph.withYScale yScale
-            |> Graph.withAxes (Some (Axis.create Bottom xScale), Some (Axis.create Left yScale))
-        Assert.Equal<float list>(sizes graph |> List.map (fun size -> size * 3.0), sizes large)
-
-    [<Fact>]
     let ``negative stacked bars stack below zero and stay on the canvas`` () =
         let graph =
             Graph.createWithSeries (Series.stackedBar [ 1.0, 5.0; 2.0, -3.0 ])
@@ -3239,3 +3227,104 @@ module LabelFitTests =
         let found = names |> List.map (fun name -> name, 100.0) |> Series.funnel |> Graph.createWithSeries |> GraphVG.toSvg |> labels
         for upper, lower in found |> List.pairwise do
             Assert.True(lower.Y - upper.Y >= (lower.Size + upper.Size) / 2.0 * 0.8)
+
+module PlotSizeTests =
+
+    open System.Text.RegularExpressions
+
+    let private points = [ 0.0, 0.0; 5.0, 8.0; 10.0, 4.0 ]
+
+    let private viewBox (svg : string) =
+        Regex.Match(svg, "viewBox=\"([^\"]*)\"").Groups.[1].Value.Split([| ' '; ',' |]) |> Array.map float
+
+    [<Fact>]
+    let ``withSize sets the plot area inside the margins`` () =
+        let view = Graph.create [ Series.line points ] (0.0, 10.0) (0.0, 10.0) |> Graph.withAxes Axis.none |> Graph.withSize 1600.0 900.0 |> GraphVG.toSvg |> viewBox
+        Assert.Equal<float array>([| -20.0; -20.0; 1640.0; 940.0 |], view)
+
+    [<Fact>]
+    let ``data corners map to plot corners`` () =
+        let graph = Graph.create [ Series.line points ] (0.0, 10.0) (0.0, 10.0) |> Graph.withSize 1600.0 900.0
+        Assert.Equal((0.0, 900.0), Graph.toScaledSvgCoordinates graph (0.0, 0.0))
+        Assert.Equal((1600.0, 0.0), Graph.toScaledSvgCoordinates graph (10.0, 10.0))
+
+    [<Fact>]
+    let ``size and axes can be set in either order`` () =
+        let xScale = Scale.linear (0.0, 10.0) (0.0, CommonMath.canvasSize)
+        let yScale = Scale.log (1.0, 100.0) (CommonMath.canvasSize, 0.0) 10.0
+        let axes = Some (Axis.create Bottom xScale), Some (Axis.create AxisPosition.Left yScale)
+        let graph = Graph.create [ Series.line points ] (0.0, 10.0) (0.0, 10.0)
+        let customize = Graph.withYScale yScale >> Graph.withAxes axes >> Graph.withRightYRange (0.0, 1.0)
+        let resize = Graph.withSize 1500.0 500.0
+        Assert.Equal(graph |> customize |> resize |> GraphVG.toSvg, graph |> resize |> customize |> GraphVG.toSvg)
+
+    [<Fact>]
+    let ``reversed scales stay reversed`` () =
+        let graph =
+            Graph.create [ Series.line points ] (0.0, 10.0) (0.0, 10.0)
+            |> Graph.withYScale (Scale.linear (0.0, 10.0) (0.0, 1000.0))
+            |> Graph.withSize 1600.0 900.0
+        Assert.Equal((0.0, 0.0), Graph.toScaledSvgCoordinates graph (0.0, 0.0))
+
+    [<Fact>]
+    let ``size survives adding a series`` () =
+        let graph = Graph.createWithSeries (Series.line points) |> Graph.withSize 1600.0 900.0 |> Graph.addSeries (Series.line [ 0.0, 20.0; 1.0, 30.0 ])
+        let _, y = Graph.toScaledSvgCoordinates graph (0.0, fst (Scale.domain graph.YScale))
+        Assert.Equal(900.0, y)
+
+    [<Theory>]
+    [<InlineData(0.0)>]
+    [<InlineData(-5.0)>]
+    [<InlineData(System.Double.NaN)>]
+    [<InlineData(System.Double.PositiveInfinity)>]
+    let ``unusable sizes are rejected`` (length : float) =
+        let graph = Graph.createWithSeries (Series.line points)
+        Assert.Throws<System.ArgumentException>(fun () -> graph |> Graph.withSize length 100.0 |> ignore) |> ignore
+        Assert.Throws<System.ArgumentException>(fun () -> graph |> Graph.withSize 100.0 length |> ignore) |> ignore
+
+    [<Fact>]
+    let ``pies stay round and centered`` () =
+        let svg = Series.pie [ 1.0 ] |> Graph.createWithSeries |> Graph.withSize 1600.0 500.0 |> GraphVG.toSvg
+        let circle = Regex.Match(svg, "<circle[^>]* r=\"([^\"]*)\" cx=\"([^\"]*)\" cy=\"([^\"]*)\"")
+        Assert.True(circle.Success, svg)
+        Assert.Equal<string list>([ "210"; "800"; "250" ], [ for index in 1 .. 3 -> circle.Groups.[index].Value ])
+
+    [<Fact>]
+    let ``treemap fills a wide plot`` () =
+        let svg = Series.treemap [ "a", 3.0; "b", 1.0 ] |> Graph.createWithSeries |> Graph.withSize 1600.0 400.0 |> GraphVG.toSvg
+        let rightEdges =
+            Regex.Matches(svg, "<rect[^>]* x=\"([^\"]*)\"[^>]* width=\"([^\"]*)\"")
+            |> Seq.map (fun m -> float m.Groups.[1].Value + float m.Groups.[2].Value)
+            |> Seq.filter (fun edge -> edge <= 1600.0)
+        Assert.InRange(Seq.max rightEdges, 1590.0, 1600.0)
+
+    [<Fact>]
+    let ``hexagons meet when the axes have different ranges`` () =
+        let radius = 1.0
+        let hexagons =
+            Graph.create [ Series.hexbin radius [ 0.0, 0.0; 1.5, sqrt 3.0 / 2.0 ] ] (-5.0, 5.0) (-20.0, 20.0)
+            |> Graph.withSize 1600.0 900.0
+            |> GraphVG.toSvg
+            |> fun svg -> Regex.Matches(svg, "<polygon[^>]*points=\"([^\"]*)\"")
+            |> Seq.map (fun m -> m.Groups.[1].Value.Split ' ' |> Array.map (fun pair -> let parts = pair.Split ',' in round (float parts.[0]), round (float parts.[1])) |> Set.ofArray)
+            |> List.ofSeq
+        Assert.Equal(2, hexagons.Length)
+        Assert.Equal(2, Set.intersect hexagons.[0] hexagons.[1] |> Set.count)
+
+    [<Theory>]
+    [<InlineData("Left", 0.0)>]
+    [<InlineData("Center", 800.0)>]
+    [<InlineData("Right", 1600.0)>]
+    let ``title follows its alignment`` (alignment : string, expected : float) =
+        let titleAlignment =
+            match alignment with
+            | "Left" -> TitleAlignment.Left
+            | "Right" -> TitleAlignment.Right
+            | _ -> TitleAlignment.Center
+        let svg =
+            Graph.createWithSeries (Series.line points)
+            |> Graph.withSize 1600.0 900.0
+            |> Graph.withTitle "Heading"
+            |> Graph.withTitleStyle (TitleStyle.create 16.0 titleAlignment)
+            |> GraphVG.toSvg
+        Assert.Equal(expected, float (Regex.Match(svg, "<text[^>]* x=\"([^\"]*)\"[^>]*>Heading<").Groups.[1].Value))

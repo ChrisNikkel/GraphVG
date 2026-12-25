@@ -36,6 +36,7 @@ let stackedAreaGraph =
         Some (Axis.create Bottom xScale |> Axis.withTickInterval 10.0 |> Axis.withTickFormat (sprintf "%.0f")),
         Some (Axis.create Left yScale |> Axis.withTicks 6 |> Axis.withLabel "TWh"))
     |> Graph.withLegend (Legend.create LegendTop)
+    |> Graph.withSize 1400.0 800.0
 
 let normalizedStackedAreaGraph =
     let allSeries =
@@ -54,6 +55,7 @@ let normalizedStackedAreaGraph =
         Some (Axis.create Bottom xScale |> Axis.withTickInterval 10.0 |> Axis.withTickFormat (sprintf "%.0f")),
         Some (Axis.create Left yScale |> Axis.withTicks 5 |> Axis.withTickFormat (sprintf "%.0f%%") |> Axis.withLabel "Share"))
     |> Graph.withLegend (Legend.create LegendTop)
+    |> Graph.withSize 1400.0 800.0
 
 let streamgraphGraph =
     // Annual console hardware sales (millions of units), 1995–2012
@@ -86,3 +88,4 @@ let streamgraphGraph =
         Some (Axis.create Bottom xScale |> Axis.withTickInterval 5.0 |> Axis.withTickFormat (sprintf "%.0f") |> Axis.withSpine SpineStyle.Hidden),
         None)
     |> Graph.withLegend (Legend.create LegendBottom)
+    |> Graph.withSize 1400.0 800.0

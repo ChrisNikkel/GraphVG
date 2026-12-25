@@ -20,11 +20,14 @@ All notable changes to GraphVG will be documented in this file.
 - Series are clipped to the plot area, so data outside an explicit range no longer draws over titles, axes, and margins
 - Titles use the theme's axis color instead of always black
 - Automatic ranges for area charts include zero and the full height of the stack
-- The canvas is always 1000 units, whatever the data range. `CommonMath.adaptiveCanvasSize` is removed
+- The plot is 1000 by 1000 units unless set with `Graph.withSize`, whatever the data range. `CommonMath.adaptiveCanvasSize`, `Graph.canvasSizeOf`, and `Graph.CanvasSize` are removed
+- Scales and axes passed to `Graph` always stretch over the whole plot, so their pixel range only sets direction
+- `Legend.toElements` takes the plot width and height instead of one canvas size
 - The NuGet page has its own README with an example and the list of chart types
 - `Plot.parse` now returns `Error` for variables other than `x`; previously these parsed and then threw when sampled
 
 ### Added
+- `Graph.withSize`: set the width and height of the plot area, for wide or tall charts
 - `Axis.withRoundTicks` and `Scale.roundTicks`: round ticks with a target count
 - Symbol package (`.snupkg`) with Source Link, so debuggers can step into GraphVG source
 
@@ -40,6 +43,8 @@ All notable changes to GraphVG will be documented in this file.
 - Bullet chart labels are a readable size and no longer run off the left edge
 - Parallel sets category labels are no longer cut off, and dimension names no longer overlap the title
 - Funnel labels that don't fit inside a narrow stage are drawn beside it
+- Hexbin cells tile without gaps or overlaps when the x and y ranges differ
+- Left- and right-aligned titles start at the plot edge instead of the center
 - Radar charts are no longer filled solid black
 - Waterfall total bars include their own value, so an opening balance counts
 - Tooltips on right-axis series line up with their points

@@ -41,7 +41,7 @@ let dualAxisGraph =
         |> Series.onRightAxis
 
     let g = Graph.create [ winsLine; battingLine ] (1.0, 162.0) (0.0, 95.0)
-    let cs = Graph.canvasSizeOf g
+    let cs = CommonMath.canvasSize
     g
     |> Graph.withRightYRange (0.230, 0.300)
     |> Graph.withXAxis (Some (Axis.create Bottom (Scale.linear (1.0, 162.0) (0.0, cs)) |> Axis.withLabel "Game"))
