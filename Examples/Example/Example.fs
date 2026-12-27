@@ -404,16 +404,53 @@ let examples =
         }
     ]
 
-let galleryHtml pages =
+let repoUrl = "https://github.com/ChrisNikkel/GraphVG"
+let wikiUrl = repoUrl + "/wiki"
+let pagesUrl = "https://chrisnikkel.github.io/GraphVG"
+
+let readmeShowcaseFiles =
+    [
+        "confidence-band.html"
+        "subplots-mixed.html"
+        "streamgraph.html"
+        "ridgeline-exams.html"
+        "sunburst-headcount.html"
+        "hexbin-collision.html"
+        "calendar-heatmap.html"
+        "plot-gaussian.html"
+        "radar-chart.html"
+    ]
+
+let escapeHtml (text : string) =
+    text
+        .Replace("&", "&amp;")
+        .Replace("<", "&lt;")
+        .Replace(">", "&gt;")
+        .Replace("\"", "&quot;")
+
+let wikiPageFor (fileName : string) =
+    match fileName with
+    | "radar-chart.html" -> "Radar Chart docs", "Radar"
+    | "pie-chart.html" | "pie-chart-standalone.html" | "donut-chart.html" -> "Pie & Donut docs", "PieChart"
+    | name when name.StartsWith("slope-") -> "Slope Chart docs", "SlopeChart"
+    | name when name.StartsWith("plot-") -> "Plot docs", "Plot"
+    | name when name.StartsWith("theme-") -> "Theme docs", "Theme"
+    | "centered-axes.html" | "axis-styles.html" | "date-axis.html" | "dual-axis.html" -> "Axis docs", "Axis"
+    | "log-scale.html" -> "Scale docs", "Scale"
+    | name when name.StartsWith("subplots-") -> "Graph & Subplots docs", "Graph"
+    | _ -> "Series docs", "Series"
+
+let galleryHtml (renderedPages : (ExamplePage * string) list) =
     let cards =
-        pages
-        |> List.map (fun page ->
-            let svg = page.Render ()
+        renderedPages
+        |> List.map (fun (page, svg) ->
+            let title = escapeHtml page.Title
+            let description = escapeHtml page.Description
             "<article class=\"card\">"
             + "<a class=\"frame\" href=\"" + page.FileName + "\">" + svg + "</a>"
             + "<div class=\"copy\">"
-            + "<h2>" + page.Title + "</h2>"
-            + "<p>" + page.Description + "</p>"
+            + "<h2>" + title + "</h2>"
+            + "<p>" + description + "</p>"
             + "<a href=\"" + page.FileName + "\">Open full page</a>"
             + "</div>"
             + "</article>")
@@ -422,13 +459,16 @@ let galleryHtml pages =
         "html,body{margin:0;padding:0;background:#f3efe7;color:#1f2a31;font-family:Georgia,\"Iowan Old Style\",serif;}"
         + "body{padding:40px 24px 56px;}"
         + ".wrap{max-width:1320px;margin:0 auto;}"
+        + ".topbar{display:flex;flex-wrap:wrap;gap:18px;margin:0 0 18px;font-size:15px;}"
+        + ".topbar a{color:#0d5c63;text-decoration:none;font-weight:700;}"
+        + ".topbar a:hover{text-decoration:underline;}"
         + "h1{margin:0 0 12px;font-size:44px;line-height:1.05;}"
         + ".intro{max-width:760px;font-size:18px;line-height:1.5;margin:0 0 28px;color:#43505a;}"
         + ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px;}"
         + ".card{background:#fffdf8;border:1px solid #d8cfbf;border-radius:22px;overflow:hidden;box-shadow:0 18px 44px rgba(47,36,18,0.08);display:flex;flex-direction:column;}"
-        + ".frame{display:block;padding:18px;background:linear-gradient(180deg,#f8f4ec 0%,#efe5d4 100%);border-bottom:1px solid #e2d8c8;cursor:pointer;}"
+        + ".frame{display:flex;align-items:center;justify-content:center;padding:18px;background:linear-gradient(180deg,#f8f4ec 0%,#efe5d4 100%);border-bottom:1px solid #e2d8c8;cursor:pointer;}"
         + ".frame:hover{background:linear-gradient(180deg,#f0ead8 0%,#e5d8c4 100%);}"
-        + ".frame svg{display:block;width:100%;height:auto;aspect-ratio:1/1;}"
+        + ".frame svg{display:block;width:100%;height:auto;}"
         + ".copy{padding:18px 18px 20px;}"
         + ".copy h2{margin:0 0 10px;font-size:24px;}"
         + ".copy p{margin:0 0 14px;line-height:1.45;color:#5a6470;}"
@@ -445,8 +485,12 @@ let galleryHtml pages =
     + "</head>\n"
     + "<body>\n"
     + "<main class=\"wrap\">\n"
+    + "<nav class=\"topbar\">"
+    + "<a href=\"" + repoUrl + "\">GitHub Repo</a>"
+    + "<a href=\"" + wikiUrl + "\">Wiki &amp; API Docs</a>"
+    + "</nav>\n"
     + "<h1>GraphVG Example Gallery</h1>\n"
-    + "<p class=\"intro\">A collection of focused examples covering line, step line, area, stacked and normalized area, streamgraphs, bar, waterfall, bubble, heatmap, histogram, box plot, violin plot, confidence band, radar, pie, and donut charts.</p>\n"
+    + "<p class=\"intro\">All " + string renderedPages.Length + " GraphVG examples rendered as inline SVG — covering line, step line, area, stacked area, streamgraphs, bar, waterfall, bubble, heatmap, calendar heatmap, histogram, box plot, violin plot, ridgeline, hexbin, treemap, sunburst, subplots, slope, radar, pie, donut, and symbolic plots.</p>\n"
     + "<section class=\"grid\">\n"
     + cards + "\n"
     + "</section>\n"
@@ -454,32 +498,41 @@ let galleryHtml pages =
     + "</body>\n"
     + "</html>\n"
 
-let examplePageHtml homeFileName page =
-    let svg = page.Render ()
+let examplePageHtml homeFileName (page : ExamplePage) (svg : string) =
+    let title = escapeHtml page.Title
+    let description = escapeHtml page.Description
+    let wikiLabel, wikiSlug = wikiPageFor page.FileName
+    let svgFileName = Path.GetFileNameWithoutExtension(page.FileName) + ".svg"
     let css =
         "html,body{margin:0;padding:0;background:#f3efe7;color:#1f2a31;font-family:Georgia,\"Iowan Old Style\",serif;}"
         + "body{padding:28px 18px 36px;}"
         + ".wrap{max-width:1180px;margin:0 auto;}"
-        + ".nav{display:inline-flex;align-items:center;gap:8px;color:#0d5c63;text-decoration:none;font-weight:700;letter-spacing:0.02em;margin-bottom:20px;}"
-        + ".nav:hover{text-decoration:underline;}"
+        + ".nav{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-bottom:20px;}"
+        + ".nav a{color:#0d5c63;text-decoration:none;font-weight:700;letter-spacing:0.02em;}"
+        + ".nav a:hover{text-decoration:underline;}"
         + "h1{margin:0 0 10px;font-size:40px;line-height:1.05;}"
         + ".intro{max-width:760px;margin:0 0 22px;color:#53616c;font-size:18px;line-height:1.45;}"
         + ".panel{background:#fffdf8;border:1px solid #d8cfbf;border-radius:24px;padding:18px;box-shadow:0 18px 44px rgba(47,36,18,0.08);}"
-        + ".panel svg{display:block;width:min(100%,980px);height:auto;margin:0 auto;aspect-ratio:1/1;}"
+        + ".panel svg{display:block;width:min(100%,980px);height:auto;margin:0 auto;}"
         + "@media (max-width:720px){body{padding:20px 12px 28px;}h1{font-size:32px;}.intro{font-size:16px;}}"
     "<!DOCTYPE html>\n"
     + "<html>\n"
     + "<head>\n"
     + "<meta charset=\"utf-8\" />\n"
     + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n"
-    + "<title>" + page.Title + "</title>\n"
+    + "<title>" + title + " — GraphVG</title>\n"
     + "<style>" + css + "</style>\n"
     + "</head>\n"
     + "<body>\n"
     + "<main class=\"wrap\">\n"
-    + "<a class=\"nav\" href=\"" + homeFileName + "\">← Back to examples</a>\n"
-    + "<h1>" + page.Title + "</h1>\n"
-    + "<p class=\"intro\">" + page.Description + "</p>\n"
+    + "<nav class=\"nav\">"
+    + "<a href=\"" + homeFileName + "\">← Back to examples</a>"
+    + "<a href=\"" + wikiUrl + "/" + wikiSlug + "\">" + escapeHtml wikiLabel + "</a>"
+    + "<a href=\"examples/" + svgFileName + "\">Raw SVG</a>"
+    + "<a href=\"" + repoUrl + "\">GitHub</a>"
+    + "</nav>\n"
+    + "<h1>" + title + "</h1>\n"
+    + "<p class=\"intro\">" + description + "</p>\n"
     + "<section class=\"panel\">\n"
     + svg + "\n"
     + "</section>\n"
@@ -487,51 +540,72 @@ let examplePageHtml homeFileName page =
     + "</body>\n"
     + "</html>\n"
 
-let writeExamplePage outputDirectory page =
-    let outputPath = Path.Combine(outputDirectory, page.FileName)
-    File.WriteAllText(outputPath, examplePageHtml "example.html" page)
-    outputPath
+let writeGallerySite outputDirectory (renderedPages : (ExamplePage * string) list) =
+    Directory.CreateDirectory(outputDirectory) |> ignore
+    let examplesSvgDir = Path.Combine(outputDirectory, "examples")
+    Directory.CreateDirectory(examplesSvgDir) |> ignore
+    File.WriteAllText(Path.Combine(outputDirectory, ".nojekyll"), "")
+    let writtenPages =
+        renderedPages
+        |> List.map (fun (page, svg) ->
+            let htmlPath = Path.Combine(outputDirectory, page.FileName)
+            File.WriteAllText(htmlPath, examplePageHtml "index.html" page svg)
+            let svgFileName = Path.GetFileNameWithoutExtension(page.FileName) + ".svg"
+            File.WriteAllText(Path.Combine(examplesSvgDir, svgFileName), svg)
+            htmlPath)
+    let indexPath = Path.Combine(outputDirectory, "index.html")
+    File.WriteAllText(indexPath, galleryHtml renderedPages)
+    indexPath, writtenPages
 
-let outputDirectory = AppContext.BaseDirectory
-
-let writtenPages = examples |> List.map (writeExamplePage outputDirectory)
-
-let galleryPath = Path.Combine(outputDirectory, "example.html")
-
-File.WriteAllText(galleryPath, galleryHtml examples)
-
-printfn "\nGallery written to:\n  %s" galleryPath
-printfn "\nExample pages:"
-writtenPages |> List.iter (printfn "  %s")
-
-// Write SVG thumbnails to docs/examples/ and update README.md gallery section
-let repoRoot = Directory.GetCurrentDirectory()
-let docsExamplesDir = Path.Combine(repoRoot, "docs", "examples")
-
-let readmeGallery () =
+let updateReadmeGallery repoRoot (renderedPages : (ExamplePage * string) list) =
+    let docsExamplesDir = Path.Combine(repoRoot, "docs", "examples")
     Directory.CreateDirectory(docsExamplesDir) |> ignore
-    let svgNames =
-        examples
-        |> List.map (fun page ->
+    let byFileName =
+        renderedPages
+        |> List.map (fun (page, svg) -> page.FileName, (page, svg))
+        |> Map.ofList
+    let showcasePages =
+        readmeShowcaseFiles
+        |> List.choose (fun fileName -> Map.tryFind fileName byFileName)
+    let keepSvgs =
+        showcasePages
+        |> List.map (fun (page, _) -> Path.GetFileNameWithoutExtension(page.FileName) + ".svg")
+        |> Set.ofList
+    for existingSvg in Directory.GetFiles(docsExamplesDir, "*.svg") do
+        if not (Set.contains (Path.GetFileName(existingSvg)) keepSvgs) then
+            File.Delete(existingSvg)
+    let showcaseItems =
+        showcasePages
+        |> List.map (fun (page, svg) ->
             let svgFileName = Path.GetFileNameWithoutExtension(page.FileName) + ".svg"
             let svgPath = Path.Combine(docsExamplesDir, svgFileName)
-            File.WriteAllText(svgPath, page.Render ())
-            svgFileName, page.Title)
+            File.WriteAllText(svgPath, svg)
+            svgFileName, page.FileName, page.Title)
     let cols = 3
     let rows =
-        svgNames
+        showcaseItems
         |> List.chunkBySize cols
         |> List.map (fun rowItems ->
             let cells =
                 rowItems
-                |> List.map (fun (svgFileName, title) ->
+                |> List.map (fun (svgFileName, htmlFileName, title) ->
+                    let escapedTitle = escapeHtml title
+                    let detailUrl = pagesUrl + "/" + htmlFileName
                     "<td align=\"center\" width=\"320\">"
-                    + "<img src=\"docs/examples/" + svgFileName + "\" width=\"280\" alt=\"" + title + "\" />"
-                    + "<br /><b>" + title + "</b>"
+                    + "<a href=\"" + detailUrl + "\">"
+                    + "<img src=\"docs/examples/" + svgFileName + "\" width=\"280\" alt=\"" + escapedTitle + "\" />"
+                    + "</a>"
+                    + "<br /><b>" + escapedTitle + "</b>"
                     + "</td>")
             let padded = cells @ List.replicate (cols - cells.Length) "<td></td>"
             "<tr>" + String.concat "" padded + "</tr>")
-    let table = "<table>\n" + String.concat "\n" rows + "\n</table>"
+    let footer =
+        "<p align=\"center\">"
+        + "<a href=\"" + pagesUrl + "/\"><b>Browse all " + string renderedPages.Length + " interactive examples →</b></a>"
+        + " · "
+        + "<a href=\"" + wikiUrl + "\"><b>Wiki &amp; API Docs</b></a>"
+        + "</p>"
+    let table = "<table>\n" + String.concat "\n" rows + "\n</table>\n\n" + footer
     let readmePath = Path.Combine(repoRoot, "README.md")
     let readme = File.ReadAllText(readmePath)
     let startMarker = "<!-- GALLERY:START -->"
@@ -543,8 +617,30 @@ let readmeGallery () =
         let after = readme.[endIdx ..]
         let updated = before + "\n" + table + "\n" + after
         File.WriteAllText(readmePath, updated)
-        printfn "\nREADME.md gallery updated (%d charts)" examples.Length
+        printfn "\nREADME.md gallery updated (%d featured of %d total charts)" showcaseItems.Length renderedPages.Length
     else
         printfn "\nWARNING: README.md gallery markers not found — skipping README update"
 
-readmeGallery ()
+let parseSiteDir (args : string array) =
+    let rec loop index =
+        if index >= args.Length then
+            None
+        elif args.[index] = "--site-dir" && index + 1 < args.Length then
+            Some args.[index + 1]
+        else
+            loop (index + 1)
+    loop 0
+
+let cliArgs = Environment.GetCommandLineArgs() |> Array.skip 1
+let renderedExamples = examples |> List.map (fun page -> page, page.Render ())
+
+match parseSiteDir cliArgs with
+| Some siteDir ->
+    let indexPath, writtenPages = writeGallerySite siteDir renderedExamples
+    printfn "Static gallery site written to %s (%d pages)" indexPath writtenPages.Length
+| None ->
+    let indexPath, writtenPages = writeGallerySite AppContext.BaseDirectory renderedExamples
+    printfn "\nGallery written to:\n  %s" indexPath
+    printfn "\nExample pages:"
+    writtenPages |> List.iter (printfn "  %s")
+    updateReadmeGallery (Directory.GetCurrentDirectory()) renderedExamples
