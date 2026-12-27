@@ -52,8 +52,13 @@ module internal DateTicks =
 
     /// The step whose tick count comes closest, as a ratio, to the target.
     let private chooseStep target (first, last) =
-        let idealDays = (last - first) / float (max 1 target)
-        steps |> List.minBy (fun step -> abs (Math.Log(approximateDays step / idealDays)))
+        let safeTarget = max 1 (min Scale.maximumTickCount target)
+        let spanDays = last - first
+        let idealDays = spanDays / float safeTarget
+        let boundedSteps =
+            steps |> List.filter (fun step -> spanDays / approximateDays step <= float Scale.maximumTickCount)
+        let candidates = if boundedSteps.IsEmpty then [ List.last steps ] else boundedSteps
+        candidates |> List.minBy (fun step -> abs (Math.Log(approximateDays step / idealDays)))
 
     let private startOf step (date : DateTime) =
         let floorTicks (unit : TimeSpan) = DateTime(date.Ticks / unit.Ticks * unit.Ticks)

@@ -134,9 +134,12 @@ module internal Layout =
             if List.isEmpty values then 0.0, 1.0
             else List.min values, List.max values
         | CalendarHeatmap entries ->
-            let values = entries |> List.map snd |> List.filter System.Double.IsFinite
-            if List.isEmpty values then 0.0, 1.0
-            else List.min values, List.max values
+            match CalendarLayout.span entries with
+            | None -> 0.0, 1.0
+            | Some calendar ->
+                let values = calendar.ValueByDate |> Map.values |> List.ofSeq
+                if List.isEmpty values then 0.0, 1.0
+                else List.min values, List.max values
         | Hexbin radius ->
             let bins = CommonMath.hexbinBins radius series.Points
             let maxCount = if bins.IsEmpty then 1 else bins |> List.map (fun (_, _, c) -> c) |> List.max

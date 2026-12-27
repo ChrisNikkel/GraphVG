@@ -11,11 +11,30 @@ module Plot =
     // ── Internal helpers ──────────────────────────────────────────────────────
 
     let private xSym = Operators.symbol "x"
+    let private maximumSamples = 10000
+    let private maximumDifferentiateNodes = 5000
+
+    let private nodeCountExceeds (limit : int) (expr : Expression) =
+        let rec walk remaining node =
+            if remaining < 0 then -1
+            else
+                let left = remaining - 1
+                match node with
+                | Expression.Sum items | Expression.Product items | Expression.FunctionN (_, items) ->
+                    items |> List.fold (fun rem child -> if rem < 0 then -1 else walk rem child) left
+                | Expression.Power (radix, exponent) ->
+                    let afterRadix = walk left radix
+                    if afterRadix < 0 then -1 else walk afterRadix exponent
+                | Expression.Function (_, inner) -> walk left inner
+                | _ -> left
+        walk limit expr < 0
 
     let private evalAt (expr : Expression) (x : float) =
-        match Evaluate.evaluate (Map.ofList [ "x", FloatingPoint.Real x ]) expr with
-        | FloatingPoint.Real v -> v
-        | _ -> nan
+        try
+            match Evaluate.evaluate (Map.ofList [ "x", FloatingPoint.Real x ]) expr with
+            | FloatingPoint.Real v -> v
+            | _ -> nan
+        with _ -> nan
 
     let private sampleDense (xMin : float) (xMax : float) (n : int) (expr : Expression) =
         let dx = (xMax - xMin) / float (n - 1)
@@ -66,14 +85,21 @@ module Plot =
 
     /// Compute the symbolic derivative d/dx.
     let derivative (PlotExpr expr) : PlotExpr =
-        PlotExpr (Calculus.differentiate xSym expr)
+        if nodeCountExceeds maximumDifferentiateNodes expr then PlotExpr Expression.Undefined
+        else
+            try PlotExpr (Calculus.differentiate xSym expr)
+            with _ -> PlotExpr Expression.Undefined
 
     /// Sample the expression across the domain and return a SegmentedLine Series.
     /// Consecutive samples where |Δy| exceeds 1000 × (yMax − yMin) are separated
     /// by a (nan, nan) break so the SVG path lifts the pen at discontinuities.
     let toSeries (domain : float * float) (samples : int) (PlotExpr expr) : Series =
         let xMin, xMax = domain
-        let pts = sampleDense xMin xMax (max 2 samples) expr
+        if not (Double.IsFinite xMin && Double.IsFinite xMax) then
+            Series.create SegmentedLine []
+        else
+        let safeSamples = max 2 (min maximumSamples samples)
+        let pts = sampleDense xMin xMax safeSamples expr
 
         let finite = pts |> List.choose (fun (_, y) -> if Double.IsFinite y then Some y else None)
         // Use IQR rather than full range so asymptote extremes don't inflate the threshold.
@@ -106,22 +132,34 @@ module Plot =
     /// including critical points, with 10% padding. Safe for expressions with asymptotes.
     let autoRange (domain : float * float) (PlotExpr expr) : float * float =
         let xMin, xMax = domain
+        if not (Double.IsFinite xMin && Double.IsFinite xMax) then -1.0, 1.0
+        else
         let tol = (xMax - xMin) * 1e-6
-        let deriv = Calculus.differentiate xSym expr
+        let derivOption =
+            if nodeCountExceeds maximumDifferentiateNodes expr then None
+            else
+                try
+                    let candidate = Calculus.differentiate xSym expr
+                    if nodeCountExceeds (maximumDifferentiateNodes * 4) candidate then None
+                    else Some candidate
+                with _ -> None
 
         let densePts = sampleDense xMin xMax 1000 expr
-        let derivPts = sampleDense xMin xMax 1000 deriv
 
         let mutable ys =
             densePts |> List.choose (fun (_, y) -> if Double.IsFinite y then Some y else None)
 
-        derivPts
-        |> List.pairwise
-        |> List.iter (fun ((x1, d1), (x2, d2)) ->
-            if Double.IsFinite d1 && Double.IsFinite d2 && sign d1 <> sign d2 then
-                let root = bisect (evalAt deriv) x1 x2 tol
-                let v = evalAt expr root
-                if Double.IsFinite v then ys <- v :: ys)
+        match derivOption with
+        | Some deriv ->
+            let derivPts = sampleDense xMin xMax 1000 deriv
+            derivPts
+            |> List.pairwise
+            |> List.iter (fun ((x1, d1), (x2, d2)) ->
+                if Double.IsFinite d1 && Double.IsFinite d2 && sign d1 <> sign d2 then
+                    let root = bisect (evalAt deriv) x1 x2 tol
+                    let v = evalAt expr root
+                    if Double.IsFinite v then ys <- v :: ys)
+        | None -> ()
 
         match ys with
         | [] -> -1.0, 1.0
@@ -132,6 +170,8 @@ module Plot =
     /// Roots are accurate to within 1e-6 of the domain span.
     let roots (domain : float * float) (PlotExpr expr) : float list =
         let xMin, xMax = domain
+        if not (Double.IsFinite xMin && Double.IsFinite xMax) then []
+        else
         let tol = (xMax - xMin) * 1e-6
         sampleDense xMin xMax 1000 expr
         |> List.pairwise

@@ -48,7 +48,8 @@ module SlopeChart =
             Rect.create Point.origin (Area.ofFloats (cs, cs))
             |> Element.createWithStyle (Style.empty |> Style.withFill chart.Theme.Background)
 
-        if chart.Items.IsEmpty then
+        let validItems = chart.Items |> List.filter (fun it -> Double.IsFinite it.Left && Double.IsFinite it.Right)
+        if validItems.IsEmpty then
             Svg.ofList [ bg ]
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
         else
@@ -67,11 +68,19 @@ module SlopeChart =
         let colHeaderY  = cs * 0.10
 
         // Y scale — both left and right values share one axis
-        let allVals = chart.Items |> List.collect (fun it -> [ it.Left; it.Right ])
+        let allVals = validItems |> List.collect (fun it -> [ it.Left; it.Right ])
         let yMin = List.min allVals
         let yMax = List.max allVals
-        let ySpan = max (yMax - yMin) 1e-10
-        let toY v = plotBottom - (v - yMin) / ySpan * (plotBottom - plotTop)
+        let toY v =
+            let rawSpan = yMax - yMin
+            if Double.IsFinite rawSpan then
+                let ySpan = max rawSpan 1e-10
+                plotBottom - (v - yMin) / ySpan * (plotBottom - plotTop)
+            else
+                let halfMin = yMin / 2.0
+                let halfMax = yMax / 2.0
+                let halfSpan = max (halfMax - halfMin) 1e-10
+                plotBottom - (v / 2.0 - halfMin) / halfSpan * (plotBottom - plotTop)
 
         // Value formatting
         let fmtVal (v : float) =
@@ -80,13 +89,13 @@ module SlopeChart =
         // Column header labels
         let colStyle = Style.empty |> Style.withFillPen axisPen
         let colEls =
-            [ if chart.LeftLabel <> "" then
+            [ if not (String.IsNullOrEmpty chart.LeftLabel) then
                 yield Text.create (Point.ofFloats (leftPoleX, colHeaderY)) chart.LeftLabel
                       |> Text.withFontSize colFontSize
                       |> Text.withAnchor Middle
                       |> Text.withBaseline CentralBaseline
                       |> Element.createWithStyle colStyle
-              if chart.RightLabel <> "" then
+              if not (String.IsNullOrEmpty chart.RightLabel) then
                 yield Text.create (Point.ofFloats (rightPoleX, colHeaderY)) chart.RightLabel
                       |> Text.withFontSize colFontSize
                       |> Text.withAnchor Middle
@@ -105,7 +114,7 @@ module SlopeChart =
 
         // Per-item elements
         let itemEls =
-            chart.Items
+            validItems
             |> List.mapi (fun idx item ->
                 let pen = Theme.penForSeries idx chart.Theme
                 let ly = toY item.Left

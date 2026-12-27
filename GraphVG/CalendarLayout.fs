@@ -39,6 +39,8 @@ module internal CalendarLayout =
     let weekColumn (startMonday : DateTime) (date : DateTime) =
         int (Math.Floor((date.Date - startMonday).TotalDays / 7.0))
 
+    let maximumSpanDays = 3660
+
     let span (entries : (DateTime * float) list) : CalendarSpan option =
         let finiteEntries =
             entries
@@ -49,21 +51,27 @@ module internal CalendarLayout =
         | [] -> None
         | _ ->
             let dates = finiteEntries |> List.map fst
-            let minDate = List.min dates
+            let rawMinDate = List.min dates
             let maxDate = List.max dates
+            let minDate =
+                if (maxDate - rawMinDate).TotalDays > float maximumSpanDays then
+                    maxDate.AddDays(float -maximumSpanDays)
+                else rawMinDate
             let startMonday = startMondayOf minDate
             let weeks = weekColumn startMonday maxDate + 1
+            let boundedEntries = finiteEntries |> List.filter (fun (date, _) -> date >= minDate)
             Some
                 {
                     MinDate = minDate
                     MaxDate = maxDate
                     StartMonday = startMonday
                     WeekCount = weeks
-                    ValueByDate = Map.ofList finiteEntries
+                    ValueByDate = Map.ofList boundedEntries
                 }
 
     let allDays (calendar : CalendarSpan) : DateTime list =
-        let totalDays = int (calendar.MaxDate - calendar.MinDate).TotalDays
+        let totalDays =
+            int (min (float maximumSpanDays) (max 0.0 (calendar.MaxDate - calendar.MinDate).TotalDays))
         [ for offset in 0 .. totalDays -> calendar.MinDate.AddDays(float offset) ]
 
     /// Month abbreviations placed at the first week column of each month in the span.
@@ -95,6 +103,6 @@ module internal CalendarLayout =
         | Some calendar ->
             entries
             |> List.choose (fun (date, value) ->
-                if Double.IsFinite value then
+                if Double.IsFinite value && date.Date >= calendar.MinDate && date.Date <= calendar.MaxDate then
                     Some (float (weekColumn calendar.StartMonday date), float (dayOfWeekIndex date))
                 else None)

@@ -113,7 +113,11 @@ module GraphVG =
         |> toSvgWithClips (clipPaths plotArea graph)
         |> Svg.withViewBox (viewBoxForPadding padding size)
 
-    let private buildGridSvg (graph : Graph) rows cols =
+    let private maximumGridDimension = 50
+
+    let private buildGridSvg (graph : Graph) rawRows rawCols =
+        let rows = max 1 (min maximumGridDimension rawRows)
+        let cols = max 1 (min maximumGridDimension rawCols)
         let size = graph.Width, graph.Height
         let panelW = graph.Width / float cols
         let panelH = graph.Height / float rows

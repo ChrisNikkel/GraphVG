@@ -44,19 +44,33 @@ module Scale =
         | Linear(domain, range) -> Linear(domain, fit range)
         | Log(domain, range, base') -> Log(domain, fit range, base')
 
+    let internal maximumTickCount = 1000
+
     let ticks scale count =
         match scale with
         | Linear((domainMin, domainMax), _) ->
-            if count <= 1 then
+            if not (Double.IsFinite domainMin && Double.IsFinite domainMax) then []
+            elif count <= 1 then
                 [ domainMin ]
             else
-                let step = (domainMax - domainMin) / float (count - 1)
-                [ for i in 0 .. count - 1 -> domainMin + float i * step ]
-        | Log((domainMin, domainMax), _, base') ->
-            let logBase x = Math.Log x / Math.Log base'
-            let lo = int (Math.Ceiling(logBase domainMin - epsilon))
-            let hi = int (Math.Floor(logBase domainMax + epsilon))
-            [ for i in lo .. hi -> Math.Pow(base', float i) ]
+                let safeCount = min maximumTickCount count
+                let step = (domainMax - domainMin) / float (safeCount - 1)
+                [ for i in 0 .. safeCount - 1 -> domainMin + float i * step ]
+        | Log((domainMin, domainMax), _, logBase) ->
+            if not (Double.IsFinite domainMin && Double.IsFinite domainMax && Double.IsFinite logBase) then []
+            elif domainMin <= 0.0 || domainMax <= 0.0 || logBase <= 1.0 then []
+            else
+                let low, high = min domainMin domainMax, max domainMin domainMax
+                let logOfBase = Math.Log logBase
+                let loFloat = Math.Ceiling(Math.Log low / logOfBase - epsilon)
+                let hiFloat = Math.Floor(Math.Log high / logOfBase + epsilon)
+                if not (Double.IsFinite loFloat && Double.IsFinite hiFloat) || hiFloat < loFloat then []
+                else
+                    let span = hiFloat - loFloat
+                    let stride = max 1.0 (Math.Ceiling(span / float maximumTickCount))
+                    let steps = min maximumTickCount (int (Math.Floor(span / stride)))
+                    [ for i in 0 .. steps -> Math.Pow(logBase, loFloat + float i * stride) ]
+                    |> List.filter Double.IsFinite
 
     /// Ticks at round values (1, 2, or 5 times a power of ten) inside the domain.
     /// The count is a target: the result usually has a few more or fewer. Log scales tick at powers.
@@ -64,20 +78,27 @@ module Scale =
         match scale with
         | Log _ -> ticks scale count
         | Linear((first, last), _) ->
-            let domainMin, domainMax = min first last, max first last
-            let roughStep = (domainMax - domainMin) / float (max 1 count)
-            if not (Double.IsFinite roughStep) || roughStep <= 0.0 then [ first ]
+            if not (Double.IsFinite first && Double.IsFinite last) then []
             else
-                let magnitude = Math.Pow(10.0, Math.Floor(Math.Log10 roughStep))
-                let multiple =
-                    match roughStep / magnitude with
-                    | ratio when ratio >= sqrt 50.0 -> 10.0
-                    | ratio when ratio >= sqrt 10.0 -> 5.0
-                    | ratio when ratio >= sqrt 2.0 -> 2.0
-                    | _ -> 1.0
-                let step = multiple * magnitude
-                let lowest = Math.Ceiling(domainMin / step - epsilon)
-                let highest = Math.Floor(domainMax / step + epsilon)
-                // Rounding removes noise such as 0.30000000000000004.
-                let decimals = Math.Clamp(1 - int (Math.Floor(Math.Log10 step)), 0, 15)
-                [ for index in 0 .. int (highest - lowest) -> Math.Round((lowest + float index) * step, decimals) ]
+                let domainMin, domainMax = min first last, max first last
+                let safeCount = max 1 (min maximumTickCount count)
+                let roughStep = (domainMax - domainMin) / float safeCount
+                if not (Double.IsFinite roughStep) || roughStep <= 0.0 then [ first ]
+                else
+                    let magnitude = Math.Pow(10.0, Math.Floor(Math.Log10 roughStep))
+                    let multiple =
+                        match roughStep / magnitude with
+                        | ratio when ratio >= sqrt 50.0 -> 10.0
+                        | ratio when ratio >= sqrt 10.0 -> 5.0
+                        | ratio when ratio >= sqrt 2.0 -> 2.0
+                        | _ -> 1.0
+                    let step = multiple * magnitude
+                    let lowest = Math.Ceiling(domainMin / step - epsilon)
+                    let highest = Math.Floor(domainMax / step + epsilon)
+                    let rawSpan = highest - lowest
+                    if not (Double.IsFinite rawSpan) || rawSpan < 0.0 then [ first ]
+                    else
+                        let tickSpan = min maximumTickCount (int rawSpan)
+                        // Rounding removes noise such as 0.30000000000000004.
+                        let decimals = Math.Clamp(1 - int (Math.Floor(Math.Log10 step)), 0, 15)
+                        [ for index in 0 .. tickSpan -> Math.Round((lowest + float index) * step, decimals) ]

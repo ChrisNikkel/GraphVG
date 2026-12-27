@@ -158,8 +158,21 @@ module Axis =
         | DateTicks target -> DateTicks.ticks target (Scale.domain axis.Scale)
         | TickInterval interval ->
             let lower, upper = Scale.domain axis.Scale
-            let first = ceil (lower / interval) * interval
-            [ for index in 0 .. int (floor ((upper - first) / interval)) -> first + float index * interval ]
+            if not (System.Double.IsFinite interval) || interval <= 0.0 || not (System.Double.IsFinite lower) || not (System.Double.IsFinite upper) then []
+            else
+                let domainMin, domainMax = min lower upper, max lower upper
+                let span = domainMax - domainMin
+                if not (System.Double.IsFinite span) then []
+                else
+                    let effectiveInterval =
+                        let minimumInterval = span / float Scale.maximumTickCount
+                        if interval < minimumInterval then minimumInterval else interval
+                    let first = ceil (domainMin / effectiveInterval) * effectiveInterval
+                    let rawCount = floor ((domainMax - first) / effectiveInterval)
+                    if not (System.Double.IsFinite rawCount) || rawCount < 0.0 then []
+                    else
+                        let count = min Scale.maximumTickCount (int rawCount)
+                        [ for index in 0 .. count -> first + float index * effectiveInterval ]
 
     let private showsTick (axis : Axis) value =
         let bounds = axisBounds axis
@@ -206,7 +219,9 @@ module Axis =
         let formatter = formatValue axis
         let maxChars =
             tickValues axis
-            |> List.map (fun v -> (formatter v).Length)
+            |> List.map (fun v ->
+                let formatted = formatter v
+                if isNull formatted then 0 else formatted.Length)
             |> (fun ls -> if ls.IsEmpty then 0 else List.max ls)
         float maxChars * axis.FontSize * 0.6
 

@@ -61,7 +61,11 @@ module Theme =
         { theme with DownColor = color }
 
     let penForSeries index theme =
-        theme.Pens.[index % theme.Pens.Length]
+        match theme.Pens with
+        | [] -> theme.AxisPen
+        | pens ->
+            let safeIndex = ((index % pens.Length) + pens.Length) % pens.Length
+            pens.[safeIndex]
 
     let empty = {
         Background = Color.ofName White

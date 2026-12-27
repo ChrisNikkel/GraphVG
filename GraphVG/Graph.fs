@@ -58,12 +58,15 @@ module Graph =
         Some (Axis.create (VerticalAt yAxisPosition) yScale |> Axis.hideOrigin)
 
     let private pointBounds (series : Series list) =
-        let allBounds = series |> List.map Series.bounds
-        let domainMin = allBounds |> List.map (fst >> fst) |> List.reduce min
-        let domainMax = allBounds |> List.map (fst >> snd) |> List.reduce max
-        let rangeMin = allBounds |> List.map (snd >> fst) |> List.reduce min
-        let rangeMax = allBounds |> List.map (snd >> snd) |> List.reduce max
-        (domainMin, domainMax), (rangeMin, rangeMax)
+        match series with
+        | [] -> (0.0, 1.0), (0.0, 1.0)
+        | _ ->
+            let allBounds = series |> List.map Series.bounds
+            let domainMin = allBounds |> List.map (fst >> fst) |> List.reduce min
+            let domainMax = allBounds |> List.map (fst >> snd) |> List.reduce max
+            let rangeMin = allBounds |> List.map (snd >> fst) |> List.reduce min
+            let rangeMax = allBounds |> List.map (snd >> snd) |> List.reduce max
+            (domainMin, domainMax), (rangeMin, rangeMax)
 
     let private buildScales domain range =
         // Fixed for any data range: browsers cap font sizes, so text shrinks on a much larger canvas.
@@ -385,17 +388,43 @@ module Graph =
 
     // ── Rendering ───────────────────────────────────────────────────────────────
 
+    let private alignedLayers (grouped : (int * Series) list) =
+        match grouped with
+        | [] -> [], []
+        | (_, first) :: _ ->
+            let firstLength = first.Points.Length
+            let sameLength = grouped |> List.forall (fun (_, s) -> s.Points.Length = firstLength)
+            if sameLength then
+                first.Points |> List.map fst,
+                grouped |> List.map (fun (_, s) -> s.Points |> List.map snd)
+            else
+                let xValues =
+                    grouped
+                    |> List.collect (fun (_, s) -> s.Points |> List.map fst)
+                    |> List.distinct
+                    |> List.sort
+                let rawY =
+                    grouped
+                    |> List.map (fun (_, s) ->
+                        xValues
+                        |> List.map (fun x ->
+                            s.Points
+                            |> List.tryFind (fun (px, _) -> abs (px - x) < epsilon)
+                            |> Option.map snd
+                            |> Option.defaultValue 0.0))
+                xValues, rawY
+
     let private stackingFor (kind : SeriesKind) (isPercent : bool) (allSeries : Series list) =
         let grouped =
             allSeries
             |> List.mapi (fun i s -> i, s)
             |> List.filter (fun (_, s) -> s.Kind = kind)
+        let xValues, rawY = alignedLayers grouped
         match grouped with
         | [] -> []
-        | (_, first) :: _ ->
-            let xValues = first.Points |> List.map fst
+        | _ when xValues.IsEmpty -> []
+        | _ ->
             let n = xValues.Length
-            let rawY = grouped |> List.map (fun (_, s) -> s.Points |> List.map snd)
             let totals =
                 [ 0 .. n - 1 ]
                 |> List.map (fun k -> rawY |> List.sumBy (fun ys -> List.item k ys))
@@ -418,19 +447,20 @@ module Graph =
             allSeries
             |> List.mapi (fun i s -> i, s)
             |> List.filter (fun (_, s) -> s.Kind = StackedBar)
+        let xValues, rawY = alignedLayers grouped
         match grouped with
         | [] -> []
-        | (_, first) :: _ ->
-            let xValues = first.Points |> List.map fst
+        | _ when xValues.IsEmpty -> []
+        | _ ->
             let start = List.replicate xValues.Length (0.0, 0.0)
-            grouped
-            |> List.mapFold (fun edges (seriesIndex, series) ->
+            List.zip grouped rawY
+            |> List.mapFold (fun edges ((seriesIndex, _), ys) ->
                 let segments =
-                    List.map2 (fun (negativeEdge, positiveEdge) (_, y) ->
-                        if y < 0.0 then negativeEdge, negativeEdge + y else positiveEdge, positiveEdge + y) edges series.Points
+                    List.map2 (fun (negativeEdge, positiveEdge) y ->
+                        if y < 0.0 then negativeEdge, negativeEdge + y else positiveEdge, positiveEdge + y) edges ys
                 let updatedEdges =
-                    List.map2 (fun (negativeEdge, positiveEdge) (_, y) ->
-                        negativeEdge + min 0.0 y, positiveEdge + max 0.0 y) edges series.Points
+                    List.map2 (fun (negativeEdge, positiveEdge) y ->
+                        negativeEdge + min 0.0 y, positiveEdge + max 0.0 y) edges ys
                 let baselines, tops = List.unzip segments
                 (seriesIndex, (xValues, baselines, tops)), updatedEdges) start
             |> fst
@@ -440,12 +470,12 @@ module Graph =
             allSeries
             |> List.mapi (fun i s -> i, s)
             |> List.filter (fun (_, s) -> s.Kind = Streamgraph)
+        let xValues, rawY = alignedLayers grouped
         match grouped with
         | [] -> []
-        | (_, first) :: _ ->
-            let xValues = first.Points |> List.map fst
+        | _ when xValues.IsEmpty -> []
+        | _ ->
             let n = xValues.Length
-            let rawY = grouped |> List.map (fun (_, s) -> s.Points |> List.map snd)
             let totals =
                 [ 0 .. n - 1 ]
                 |> List.map (fun k -> rawY |> List.sumBy (fun ys -> List.item k ys))
@@ -569,8 +599,9 @@ module Graph =
         graph.Series
         |> List.tryPick (fun series ->
             match series.Kind with
-            | ParallelSets(dimensions, flows) when series.Visible && dimensions.Length >= 2 && not flows.IsEmpty ->
-                Some (paddingFor dimensions flows)
+            | ParallelSets(dimensions, flows) when series.Visible && dimensions.Length >= 2 ->
+                let validFlows = flows |> List.filter (fun f -> Double.IsFinite f.Weight && f.Weight > 0.0)
+                if validFlows.IsEmpty then None else Some (paddingFor dimensions validFlows)
             | _ -> None)
         |> Option.defaultValue { Top = 0.0; Right = 0.0; Bottom = 0.0; Left = 0.0 }
 
@@ -751,20 +782,25 @@ module Graph =
                         | points -> points
                     [ Polygon.ofList (outline |> List.map toSvgPoint) |> Element.createWithStyle style ]
                 | Band highs ->
-                    let xs = series.Points |> List.map fst
-                    let yLows = series.Points |> List.map snd
-                    let fillPen = seriesPen |> Pen.withOpacity (series.Opacity * 0.3)
-                    let baseStyle =
-                        Style.empty
-                        |> Style.withFillPen fillPen
-                        |> applyDash series.StrokeDash
-                    let style =
-                        match series.StrokeWidth with
-                        | Some w -> baseStyle |> Style.withStrokePen (seriesPen |> Pen.withWidth (Length.ofFloat w))
-                        | None -> baseStyle
-                    let topPts = List.map2 (fun x yHigh -> toSvgPoint (x, yHigh)) xs highs
-                    let botPts = List.map2 (fun x yLow -> toSvgPoint (x, yLow)) xs yLows
-                    [ Polygon.ofList (topPts @ List.rev botPts) |> Element.createWithStyle style ]
+                    let count = min series.Points.Length highs.Length
+                    if count = 0 then []
+                    else
+                        let pairedPoints = series.Points |> List.take count
+                        let pairedHighs = highs |> List.take count
+                        let xs = pairedPoints |> List.map fst
+                        let yLows = pairedPoints |> List.map snd
+                        let fillPen = seriesPen |> Pen.withOpacity (series.Opacity * 0.3)
+                        let baseStyle =
+                            Style.empty
+                            |> Style.withFillPen fillPen
+                            |> applyDash series.StrokeDash
+                        let style =
+                            match series.StrokeWidth with
+                            | Some w -> baseStyle |> Style.withStrokePen (seriesPen |> Pen.withWidth (Length.ofFloat w))
+                            | None -> baseStyle
+                        let topPts = List.map2 (fun x yHigh -> toSvgPoint (x, yHigh)) xs pairedHighs
+                        let botPts = List.map2 (fun x yLow -> toSvgPoint (x, yLow)) xs yLows
+                        [ Polygon.ofList (topPts @ List.rev botPts) |> Element.createWithStyle style ]
                 | Histogram binWidth ->
                     let fillStyle = Style.createWithPen seriesPen |> Style.withFillPen seriesPen
                     let baseline = scaleBaseline yScale
@@ -810,16 +846,17 @@ module Graph =
                         ]
                     | _ -> []
                 | Violin rawValues ->
+                    let finiteValues = rawValues |> List.filter Double.IsFinite
                     match series.Points with
-                    | [ (xPos, yMin); (_, q1); (_, median); (_, q3); (_, yMax) ] when not rawValues.IsEmpty ->
+                    | [ (xPos, yMin); (_, q1); (_, median); (_, q3); (_, yMax) ] when not finiteValues.IsEmpty ->
                         let halfWidth = series.PointRadius |> Option.defaultValue (canvasSize * 0.04)
-                        let bandwidth = silvermanBandwidth rawValues
+                        let bandwidth = silvermanBandwidth finiteValues
                         let nSamples = 100
                         let extent = 2.0 * bandwidth
                         let yStep = (yMax - yMin + 2.0 * extent) / float (nSamples - 1)
                         let yStart = yMin - extent
                         let ySamples = [ for k in 0 .. nSamples - 1 -> yStart + float k * yStep ]
-                        let densities = ySamples |> List.map (gaussianKde bandwidth rawValues)
+                        let densities = ySamples |> List.map (gaussianKde bandwidth finiteValues)
                         let maxDensity = densities |> List.max |> max epsilon
                         let svgX = fst (toCoord (xPos, 0.0))
                         let svgY y = snd (toCoord (0.0, y))
@@ -937,13 +974,16 @@ module Graph =
                             | Cross -> centerLines (svgX, svgY) dotRadius crossUnit |> List.map (fun (from', to') -> Line.create (Point.ofFloats from') (Point.ofFloats to') |> Element.createWithStyle crossStyle)
                         stem :: cap)
                 | Heatmap values ->
-                    if List.isEmpty values then []
+                    let count = min series.Points.Length values.Length
+                    if count = 0 then []
                     else
-                        let minVal = List.min values
-                        let maxVal = List.max values
+                        let pairedPoints = series.Points |> List.take count
+                        let pairedValues = values |> List.take count
+                        let minVal = List.min pairedValues
+                        let maxVal = List.max pairedValues
                         let colorScale = series.ColorScale |> Option.defaultValue (Theme.defaultHeatmapColorScale minVal maxVal)
-                        let xs = series.Points |> List.map fst
-                        let ys = series.Points |> List.map snd
+                        let xs = pairedPoints |> List.map fst
+                        let ys = pairedPoints |> List.map snd
                         let minSpacing vs =
                             let sorted = vs |> List.sort |> List.distinct
                             match sorted |> List.pairwise |> List.map (fun (a, b) -> b - a) with
@@ -951,7 +991,7 @@ module Graph =
                             | _ -> 1.0
                         let cellWidth = minSpacing xs
                         let cellHeight = minSpacing ys
-                        List.zip series.Points values
+                        List.zip pairedPoints pairedValues
                         |> List.map (fun ((col, row), value) ->
                             let svgX1, svgY1 = toCoord (col - cellWidth / 2.0, row + cellHeight / 2.0)
                             let svgX2, svgY2 = toCoord (col + cellWidth / 2.0, row - cellHeight / 2.0)
@@ -1138,8 +1178,9 @@ module Graph =
                                 (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
                                 (Area.ofFloats (abs (svgX2 - svgX1), max 1.0 (abs (svgY2 - svgY1))))
                             |> Element.createWithStyle fillStyle)
-                | ParallelSets(dimensions, flows) ->
+                | ParallelSets(dimensions, rawFlows) ->
                     let numDims = dimensions.Length
+                    let flows = rawFlows |> List.filter (fun f -> Double.IsFinite f.Weight && f.Weight > 0.0)
                     if numDims < 2 || flows.IsEmpty then []
                     else
                         let nodeWidth = parallelNodeWidth
@@ -1164,10 +1205,10 @@ module Graph =
                             [| for d in 0 .. numDims - 1 ->
                                 let cats = dimCategories.[d]
                                 let total = cats |> List.sumBy (dimCatWeight d)
-                                let available = height - float (max 0 (cats.Length - 1)) * nodeGap
+                                let available = max 0.0 (height - float (max 0 (cats.Length - 1)) * nodeGap)
                                 cats
                                 |> List.mapFold (fun y cat ->
-                                    let h = if total > 0.0 then dimCatWeight d cat / total * available else 0.0
+                                    let h = if Double.IsFinite total && total > 0.0 then dimCatWeight d cat / total * available else 0.0
                                     (cat, y, y + h), y + h + nodeGap) 0.0
                                 |> fst |]
 
@@ -1292,8 +1333,8 @@ module Graph =
                 | Funnel labels ->
                     if series.Points.IsEmpty then []
                     else
-                        let values = series.Points |> List.map snd
-                        let maxValue = values |> List.max |> max epsilon
+                        let values = series.Points |> List.map (fun (_, v) -> if Double.IsFinite v && v > 0.0 then v else 0.0)
+                        let maxValue = values |> List.fold max epsilon
                         let n = values.Length
                         let maxWidthFraction = 0.82
                         let gap = canvasSize * 0.008
@@ -1361,6 +1402,7 @@ module Graph =
                     if series.Points.IsEmpty then []
                     else
                         let values = series.Points |> List.map snd
+                        let positiveTotal = values |> List.filter (fun v -> Double.IsFinite v && v > 0.0) |> List.sum
                         let padding = canvasSize * 0.002
                         let rects = CommonMath.squarifiedTreemap 0.0 0.0 width height values
                         rects
@@ -1389,7 +1431,7 @@ module Graph =
                                 let cy = ry + rh / 2.0
                                 let textColor = Color.ofName White
                                 let textStyle = Style.empty |> Style.withFill textColor
-                                let pct = if List.sum values > 0.0 then value / List.sum values * 100.0 else 0.0
+                                let pct = if Double.IsFinite positiveTotal && positiveTotal > 0.0 then value / positiveTotal * 100.0 else 0.0
                                 let labelEl =
                                     Text.create (Point.ofFloats (cx, cy - fontSize * 0.4)) label
                                     |> Text.withFontSize fontSize
@@ -1406,6 +1448,7 @@ module Graph =
                 | Bullet bullets ->
                     if bullets.IsEmpty then []
                     else
+                        let safeNonNegative v = if Double.IsFinite v && v > 0.0 then v else 0.0
                         let n = bullets.Length
                         let rowH = height / float n
                         let largestFontSize = min (canvasSize * 0.024) (rowH * 0.22)
@@ -1424,12 +1467,11 @@ module Graph =
                         let tickH = rowH * 0.44
                         let maxThreshold =
                             bullets
-                            |> List.collect (fun b -> b.Ranges |> List.map (fun r -> r.Threshold))
-                            |> List.append (bullets |> List.map (fun b -> b.Actual))
-                            |> List.append (bullets |> List.map (fun b -> b.Target))
-                            |> List.max
-                            |> max epsilon
-                        let toX v = barAreaX + v / maxThreshold * barAreaW
+                            |> List.collect (fun b -> b.Ranges |> List.map (fun r -> safeNonNegative r.Threshold))
+                            |> List.append (bullets |> List.map (fun b -> safeNonNegative b.Actual))
+                            |> List.append (bullets |> List.map (fun b -> safeNonNegative b.Target))
+                            |> List.fold max epsilon
+                        let toX v = barAreaX + safeNonNegative v / maxThreshold * barAreaW
                         let seriesPen = Theme.penForSeries i graph.Theme
                         bullets
                         |> List.mapi (fun i b ->
@@ -1447,8 +1489,8 @@ module Graph =
                                         |> Style.withFill seriesPen.Color
                                         |> Style.withFillOpacity opacity
                                     Rect.create
-                                        (Point.ofFloats (x0, cy - barH / 2.0))
-                                        (Area.ofFloats (x1 - x0, barH))
+                                        (Point.ofFloats (min x0 x1, cy - barH / 2.0))
+                                        (Area.ofFloats (abs (x1 - x0), barH))
                                     |> Element.createWithStyle bandStyle)
                             let actualStyle =
                                 Style.empty
@@ -1485,7 +1527,7 @@ module Graph =
                             labelElements @ rangeElements @ [ actualEl; tickEl ])
                         |> List.concat
                 | Hexbin radius ->
-                    if series.Points.IsEmpty then []
+                    if not (Double.IsFinite radius) || radius <= 0.0 || series.Points.IsEmpty then []
                     else
                         let bins = CommonMath.hexbinBins radius series.Points
                         if bins.IsEmpty then []
@@ -1508,18 +1550,19 @@ module Graph =
                                     |> Element.createWithStyle fillStyle
                                 [ hexEl ])
                 | RidgeLine rawValues ->
-                    if rawValues.IsEmpty then []
+                    let finiteValues = rawValues |> List.filter Double.IsFinite
+                    if finiteValues.IsEmpty then []
                     else
                         let ys = series.Points |> List.map snd
                         let yBaseline = if ys.IsEmpty then 0.0 else List.min ys
                         let bandwidthMultiplier = series.PointRadius |> Option.defaultValue 1.0
-                        let bandwidth = CommonMath.silvermanBandwidth rawValues * bandwidthMultiplier
+                        let bandwidth = CommonMath.silvermanBandwidth finiteValues * bandwidthMultiplier
                         let (xDomMin, xDomMax) = Scale.domain graph.XScale
                         let kdeSteps = 80
                         let kdeXs =
                             [ for i in 0 .. kdeSteps ->
                                 xDomMin + float i / float kdeSteps * (xDomMax - xDomMin) ]
-                        let densities = kdeXs |> List.map (CommonMath.gaussianKde bandwidth rawValues)
+                        let densities = kdeXs |> List.map (CommonMath.gaussianKde bandwidth finiteValues)
                         let maxDensity = densities |> List.max |> max epsilon
                         let normHeight = 0.82
                         let svgBaseline = snd (toCoord (0.0, yBaseline))
@@ -1578,9 +1621,9 @@ module Graph =
                         let cx = width / 2.0
                         let cy = height / 2.0
                         let outerRadius = min width height * 0.42
-                        let values = series.Points |> List.map snd
+                        let values = series.Points |> List.map (fun (_, v) -> if Double.IsFinite v && v > 0.0 then v else 0.0)
                         let total = List.sum values
-                        if total <= 0.0 then []
+                        if not (Double.IsFinite total) || total <= 0.0 then []
                         else
                             let tau = 2.0 * System.Math.PI
                             let startOffset = -System.Math.PI / 2.0
@@ -1589,6 +1632,8 @@ module Graph =
                             |> List.mapi (fun sliceIdx v ->
                                 let startAngle = startOffset + cumulative.[sliceIdx] / total * tau
                                 let endAngle = startOffset + cumulative.[sliceIdx + 1] / total * tau
+                                if endAngle - startAngle <= epsilon then []
+                                else
                                 let midAngle = (startAngle + endAngle) / 2.0
                                 let color = (Theme.penForSeries sliceIdx graph.Theme).Color
                                 let fillStyle =
@@ -1632,6 +1677,23 @@ module Graph =
                 | Sunburst nodes ->
                     if nodes.IsEmpty then []
                     else
+                        let maxSunburstDepth = 64
+                        let safeLabel s = if isNull s then "" else s
+                        let safeValue v = if Double.IsFinite v && v > 0.0 then v else 0.0
+                        let normalizedNodes =
+                            nodes
+                            |> List.map (fun n ->
+                                {
+                                    Label = safeLabel n.Label
+                                    Value = safeValue n.Value
+                                    Parent = n.Parent |> Option.map safeLabel
+                                })
+                        // One node per label (last wins, matching Map.ofList) prevents duplicate-edge DAG blowups.
+                        let uniqueNodes =
+                            normalizedNodes
+                            |> List.rev
+                            |> List.distinctBy (fun n -> n.Label)
+                            |> List.rev
                         let scx = width / 2.0
                         let scy = height / 2.0
                         let innerRadius = min width height * 0.08
@@ -1639,10 +1701,10 @@ module Graph =
                         let tau = 2.0 * Math.PI
                         let startOffset = -Math.PI / 2.0
 
-                        let nodeMap = nodes |> List.map (fun n -> n.Label, n) |> Map.ofList
+                        let nodeMap = uniqueNodes |> List.map (fun n -> n.Label, n) |> Map.ofList
 
                         let childrenMap =
-                            nodes
+                            uniqueNodes
                             |> List.choose (fun n -> n.Parent |> Option.map (fun p -> p, n.Label))
                             |> List.groupBy fst
                             |> List.map (fun (p, pairs) -> p, pairs |> List.map snd)
@@ -1650,44 +1712,54 @@ module Graph =
 
                         let childrenOf label = childrenMap |> Map.tryFind label |> Option.defaultValue []
 
-                        let roots = nodes |> List.filter (fun n -> n.Parent = None) |> List.map (fun n -> n.Label)
+                        let roots = uniqueNodes |> List.filter (fun n -> n.Parent = None) |> List.map (fun n -> n.Label)
 
-                        let rec effectiveValue label =
-                            match Map.tryFind label nodeMap with
-                            | None -> 0.0
-                            | Some n ->
-                                let children = childrenOf label
-                                if children.IsEmpty then n.Value
-                                else max n.Value (children |> List.sumBy effectiveValue)
-
-                        let rec layoutArcs label depth startAngle endAngle rootLabel =
-                            let children = childrenOf label
-                            let thisArc = label, depth, startAngle, endAngle, rootLabel
-                            if children.IsEmpty then [ thisArc ]
+                        let rec effectiveValue visited depth label =
+                            if Set.contains label visited || depth >= maxSunburstDepth then 0.0
                             else
-                                let totalChildValue = children |> List.sumBy effectiveValue
-                                if totalChildValue <= 0.0 then [ thisArc ]
-                                else
-                                    let span = endAngle - startAngle
-                                    let childArcs, _ =
-                                        children
-                                        |> List.mapFold (fun cursor child ->
-                                            let ev = effectiveValue child
-                                            let childSpan = ev / totalChildValue * span
-                                            layoutArcs child (depth + 1) cursor (cursor + childSpan) rootLabel,
-                                            cursor + childSpan) startAngle
-                                    thisArc :: List.concat childArcs
+                                match Map.tryFind label nodeMap with
+                                | None -> 0.0
+                                | Some n ->
+                                    let nextVisited = Set.add label visited
+                                    let children =
+                                        childrenOf label
+                                        |> List.filter (fun child -> not (Set.contains child nextVisited))
+                                    if children.IsEmpty || depth + 1 >= maxSunburstDepth then n.Value
+                                    else max n.Value (children |> List.sumBy (effectiveValue nextVisited (depth + 1)))
 
-                        let totalRootValue = roots |> List.sumBy effectiveValue
-                        if totalRootValue <= 0.0 then []
+                        let rec layoutArcs visited depth startAngle endAngle rootLabel label =
+                            if Set.contains label visited || depth >= maxSunburstDepth then []
+                            else
+                                let nextVisited = Set.add label visited
+                                let children =
+                                    childrenOf label
+                                    |> List.filter (fun child -> not (Set.contains child nextVisited))
+                                let thisArc = label, depth, startAngle, endAngle, rootLabel
+                                if children.IsEmpty || depth + 1 >= maxSunburstDepth then [ thisArc ]
+                                else
+                                    let totalChildValue = children |> List.sumBy (effectiveValue nextVisited (depth + 1))
+                                    if not (Double.IsFinite totalChildValue) || totalChildValue <= 0.0 then [ thisArc ]
+                                    else
+                                        let span = endAngle - startAngle
+                                        let childArcs, _ =
+                                            children
+                                            |> List.mapFold (fun cursor child ->
+                                                let ev = effectiveValue nextVisited (depth + 1) child
+                                                let childSpan = ev / totalChildValue * span
+                                                layoutArcs nextVisited (depth + 1) cursor (cursor + childSpan) rootLabel child,
+                                                cursor + childSpan) startAngle
+                                        thisArc :: List.concat childArcs
+
+                        let totalRootValue = roots |> List.sumBy (effectiveValue Set.empty 0)
+                        if not (Double.IsFinite totalRootValue) || totalRootValue <= 0.0 then []
                         else
 
                         let allArcs =
                             roots
                             |> List.mapFold (fun cursor root ->
-                                let ev = effectiveValue root
+                                let ev = effectiveValue Set.empty 0 root
                                 let span = ev / totalRootValue * tau
-                                layoutArcs root 0 cursor (cursor + span) root,
+                                layoutArcs Set.empty 0 cursor (cursor + span) root root,
                                 cursor + span) startOffset
                             |> fst
                             |> List.concat

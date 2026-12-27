@@ -10,6 +10,7 @@ module internal ExpressionLimits =
 
     let maximumLength = 1000
     let maximumNesting = 64
+    let private maximumVariablePowerNesting = 8
     let private maximumConstantBits = 65536.0
 
     /// Upper bounds, in bits, for the exact rational constant an expression could fold to.
@@ -47,6 +48,18 @@ module internal ExpressionLimits =
         match expr with
         | VisualExpression.Symbol name when name <> "x" -> Some name
         | _ -> children expr |> List.tryPick unknownVariable
+
+    let rec private containsVariable expr =
+        match expr with
+        | VisualExpression.Symbol _ -> true
+        | _ -> children expr |> List.exists containsVariable
+
+    let rec private variablePowerNesting expr =
+        match expr with
+        | VisualExpression.Power (radix, exponent) when containsVariable exponent ->
+            1 + max (variablePowerNesting radix) (variablePowerNesting exponent)
+        | _ ->
+            children expr |> List.map variablePowerNesting |> List.fold max 0
 
     let private log2Sum (bits : float list) =
         let largest = List.max bits
@@ -96,8 +109,37 @@ module internal ExpressionLimits =
                 Numerator = max folded exponentSize.Numerator
                 Denominator = max folded exponentSize.Denominator
             }
+        | VisualExpression.Root (inner, degree) ->
+            let innerSize = constantSize inner
+            let degreeBits = BigInteger.Log (BigInteger.Abs degree + BigInteger.One, 2.0)
+            {
+                Value = innerSize.Value + degreeBits
+                Numerator = innerSize.Numerator
+                Denominator = innerSize.Denominator + degreeBits
+            }
+        | VisualExpression.Function (_, power, items) ->
+            let argsSize =
+                items
+                |> List.map constantSize
+                |> List.fold (fun total size ->
+                    {
+                        Value = total.Value + size.Value
+                        Numerator = total.Numerator + size.Numerator
+                        Denominator = total.Denominator + size.Denominator
+                    }) noConstant
+            let absPower = BigInteger.Abs power
+            if absPower <= BigInteger.One then argsSize
+            else
+                let factor = float absPower
+                let baseBits = max 1.0 (max argsSize.Numerator argsSize.Denominator)
+                let scaled = baseBits * factor
+                {
+                    Value = argsSize.Value * factor
+                    Numerator = if power > BigInteger.Zero then scaled else argsSize.Numerator * factor
+                    Denominator = if power < BigInteger.Zero then scaled else argsSize.Denominator * factor
+                }
         | _ ->
-            // Single-argument wrappers and functions never exceed their argument's bound.
+            // Single-argument wrappers never exceed their argument's bound.
             children expr
             |> List.map constantSize
             |> List.fold (fun total size ->
@@ -112,7 +154,7 @@ module internal ExpressionLimits =
         |> Seq.scan (fun depth c ->
             match c with
             | '(' -> depth + 1
-            | ')' -> depth - 1
+            | ')' -> max 0 (depth - 1)
             | _ -> depth) 0
         |> Seq.max
 
@@ -122,7 +164,9 @@ module internal ExpressionLimits =
 
     /// Checks that must pass before the text reaches the recursive parser.
     let checkText (input : string) =
-        if input.Length > maximumLength then
+        if isNull input then
+            Error "Expression cannot be null"
+        elif input.Length > maximumLength then
             Error (sprintf "Expression is longer than %d characters" maximumLength)
         elif max (parenthesisNesting input) (absoluteValueNesting input) > maximumNesting then
             Error (sprintf "Expression is nested more than %d levels deep" maximumNesting)
@@ -132,6 +176,8 @@ module internal ExpressionLimits =
     let checkExpression (expr : VisualExpression) =
         if nesting expr > maximumNesting then
             Error (sprintf "Expression is nested more than %d levels deep" maximumNesting)
+        elif variablePowerNesting expr > maximumVariablePowerNesting then
+            Error (sprintf "Expression nests variable powers more than %d levels deep" maximumVariablePowerNesting)
         else
             match unknownVariable expr with
             | Some name -> Error (sprintf "Unknown variable '%s': the only variable is x" name)

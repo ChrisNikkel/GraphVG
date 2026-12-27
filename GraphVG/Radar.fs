@@ -32,11 +32,13 @@ module RadarChart =
             RingCount = 5
         }
 
+    let private maximumRingCount = 100
+
     let withTheme theme chart = { chart with Theme = theme }
     let withTitle title chart = { chart with Title = Some title }
     let withTitleFontSize size chart = { chart with TitleFontSize = size }
     let withLabels (labels : string list) chart = { chart with Labels = labels |> List.map Some }
-    let withRingCount n chart = { chart with RingCount = max 1 n }
+    let withRingCount n chart = { chart with RingCount = max 1 (min maximumRingCount n) }
 
     let private buildSvg (chart : RadarChart) =
         let cs = canvasSize
@@ -57,11 +59,11 @@ module RadarChart =
                 let cy = cs / 2.0
                 let outerRadius = cs * 0.34
                 let labelGap = cs * 0.055
-                let rings = chart.RingCount
+                let rings = max 1 (min maximumRingCount chart.RingCount)
                 let axisFontSize = cs * 0.013
                 let ringFontSize = cs * 0.009
 
-                let allValues = chart.Series |> List.collect (fun s -> s.Values)
+                let allValues = chart.Series |> List.collect (fun s -> s.Values) |> List.filter Double.IsFinite
                 let rawMax = if allValues.IsEmpty then 1.0 else List.max allValues
                 let maxVal = if rawMax <= 0.0 then 1.0 else rawMax
 
@@ -142,7 +144,8 @@ module RadarChart =
                             let pts =
                                 [ 0 .. n - 1 ]
                                 |> List.map (fun j ->
-                                    let t = clamp 0.0 1.0 (radarPt.Values.[j] / maxVal)
+                                    let rawValue = radarPt.Values.[j]
+                                    let t = if Double.IsFinite rawValue then clamp 0.0 1.0 (rawValue / maxVal) else 0.0
                                     Point.ofFloats (axisXY j t))
                             let fillEl =
                                 Polygon.ofList pts

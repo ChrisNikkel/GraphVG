@@ -7,8 +7,15 @@ All notable changes to GraphVG will be documented in this file.
 ### Added
 - `CalendarHeatmap` series kind (`Series.calendarHeatmap`): daily calendar grid with week columns, Mon–Sun rows, month abbreviations on the X axis, a right-margin color ramp, and missing days filled with the background color
 
+### Security
+- `Sunburst` guards against cyclic `Parent` links, deep parent chains, and duplicate edges so untrusted input cannot trigger a `StackOverflowException` or exponential recursion
+- Bounded tick, grid, ring, sample, and bin generation in `Scale.ticks`/`Scale.roundTicks` (including invalid or tiny log bases and non-positive log domains), `Axis.withTickInterval`, `DateTicks`, `SubplotLayout.Grid`, `RadarChart.withRingCount`, `Plot.toSeries`, and `Series.histogramWithBins`
+- `CalendarHeatmap` caps date spans to 10 years (3,660 days) to prevent memory and SVG amplification from extreme date ranges
+- `Plot.parse` now rejects deeply nested variable powers (more than 8 levels), accounts for `Root` degrees and `Function` powers in constant-size bounds, and prevents unmatched `)` from bypassing parenthesis nesting checks; `Plot.derivative` and `Plot.autoRange` bound symbolic complexity and catch evaluation/differentiation errors
+
 ### Fixed
 - Subplots (`SubplotLayout.Grid`) now honor logarithmic scales set via `Graph.withXScale` and `Graph.withYScale`, fitting each panel's positive data in log space instead of forcing linear scales
+- Sanitized non-finite, negative, zero, empty, mismatched-length, and `null`-string edge cases in `PieChart`, `RadarChart`, `SlopeChart`, `Bullet`, `ParallelSets`, `Sunburst`, `Hexbin`, `CommonMath.squarifiedTreemap`, `Series.histogram`/`box`/`violin`, `Theme.penForSeries`, stacked series, `CommonMath.estimatedTextWidth`, and XML text sanitization
 
 ## [0.2.0] - 2026-12-24
 

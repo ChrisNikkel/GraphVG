@@ -34,7 +34,8 @@ module CommonMath =
             create (canvasSize * 0.020) (canvasSize * 0.016) (canvasSize * 0.004) (canvasSize * 0.004)
 
     let estimatedTextWidth fontSize (text : string) =
-        float text.Length * fontSize * 0.6
+        if isNull text then 0.0
+        else float text.Length * fontSize * 0.6
 
     let epsilon : float = 1e-10
 
@@ -92,12 +93,14 @@ module CommonMath =
 
     /// Evaluate a Gaussian KDE at point x given pre-computed bandwidth and data values.
     let gaussianKde (bandwidth : float) (values : float list) (x : float) =
-        let n = float values.Length
-        let h = if bandwidth < epsilon then epsilon else bandwidth
-        let twoHSq = 2.0 * h * h
-        values
-        |> List.sumBy (fun xi -> let d = x - xi in exp (-d * d / twoHSq))
-        |> fun total -> total / (n * h * sqrt (2.0 * System.Math.PI))
+        if values.IsEmpty then 0.0
+        else
+            let n = float values.Length
+            let h = if bandwidth < epsilon then epsilon else bandwidth
+            let twoHSq = 2.0 * h * h
+            values
+            |> List.sumBy (fun xi -> let d = x - xi in exp (-d * d / twoHSq))
+            |> fun total -> total / (n * h * sqrt (2.0 * System.Math.PI))
 
     // ── Flat-top hexbin ──────────────────────────────────────────────────────────
 
@@ -136,10 +139,13 @@ module CommonMath =
     /// Bin a list of (x, y) points into flat-top hexagonal bins.
     /// Returns (q, r, count) triples for occupied bins only.
     let hexbinBins (radius : float) (points : (float * float) list) : (int * int * int) list =
-        points
-        |> List.map (flatTopAxial radius)
-        |> List.groupBy id
-        |> List.map (fun ((q, r), vs) -> q, r, vs.Length)
+        if not (System.Double.IsFinite radius) || radius <= 0.0 then []
+        else
+            points
+            |> List.filter (fun (x, y) -> System.Double.IsFinite x && System.Double.IsFinite y)
+            |> List.map (flatTopAxial radius)
+            |> List.groupBy id
+            |> List.map (fun ((q, r), vs) -> q, r, vs.Length)
 
     // ── Squarified treemap ───────────────────────────────────────────────────────
 
@@ -153,55 +159,81 @@ module CommonMath =
         }
 
     let squarifiedTreemap (x : float) (y : float) (w : float) (h : float) (values : float list) : TreemapRect list =
-        let total = List.sum values
-        if total <= 0.0 || values.IsEmpty then []
+        let totalArea = w * h
+        if not (System.Double.IsFinite x && System.Double.IsFinite y && System.Double.IsFinite w && System.Double.IsFinite h && System.Double.IsFinite totalArea) || w <= 0.0 || h <= 0.0 then []
         else
-            let normalised = values |> List.mapi (fun i v -> i, v * w * h / total)
+            let positiveItems =
+                values
+                |> List.mapi (fun i v -> i, v)
+                |> List.filter (fun (_, v) -> System.Double.IsFinite v && v > 0.0)
+            let total = positiveItems |> List.sumBy snd
+            if positiveItems.IsEmpty || not (System.Double.IsFinite total) || total <= 0.0 then []
+            else
+                let normalised = positiveItems |> List.map (fun (i, v) -> i, (v / total) * totalArea)
 
-            let worst (shortSide : float) (rows : float list) =
-                let s = List.sum rows
-                let maxV = List.max rows
-                let minV = List.min rows
-                max (shortSide * shortSide * maxV / (s * s)) (s * s / (shortSide * shortSide * minV))
+                let worst (shortSide : float) (rows : float list) =
+                    let s = List.sum rows
+                    let maxV = List.max rows
+                    let minV = List.min rows
+                    if shortSide <= epsilon || s <= epsilon || minV <= epsilon then infinity
+                    else max (shortSide * shortSide * maxV / (s * s)) (s * s / (shortSide * shortSide * minV))
 
-            let layoutRow (rx : float) (ry : float) (rw : float) (rh : float) (row : (int * float) list) : TreemapRect list =
-                let rowArea = row |> List.sumBy snd
-                if rw >= rh then
-                    let colW = if rw > epsilon then rowArea / rh else 0.0
-                    row
-                    |> List.fold (fun (curY, acc) (idx, area) ->
-                        let cellH = if rowArea > epsilon then area / rowArea * rh else 0.0
-                        let rect = { X = rx; Y = curY; W = colW; H = cellH; Index = idx }
-                        curY + cellH, rect :: acc) (ry, [])
-                    |> snd
-                    |> List.rev
-                else
-                    let rowH = if rh > epsilon then rowArea / rw else 0.0
-                    row
-                    |> List.fold (fun (curX, acc) (idx, area) ->
-                        let cellW = if rowArea > epsilon then area / rowArea * rw else 0.0
-                        let rect = { X = curX; Y = ry; W = cellW; H = rowH; Index = idx }
-                        curX + cellW, rect :: acc) (rx, [])
-                    |> snd
-                    |> List.rev
-
-            let rec squarify (items : (int * float) list) (row : (int * float) list) (rx : float) (ry : float) (rw : float) (rh : float) (acc : TreemapRect list) =
-                match items with
-                | [] ->
-                    if row.IsEmpty then acc
-                    else acc @ layoutRow rx ry rw rh row
-                | item :: rest ->
-                    let shortSide = min rw rh
-                    let newRow = row @ [ item ]
-                    let rowVals = newRow |> List.map snd
-                    if row.IsEmpty || worst shortSide (row |> List.map snd) >= worst shortSide rowVals then
-                        squarify rest newRow rx ry rw rh acc
+                let layoutRow (rx : float) (ry : float) (rw : float) (rh : float) (row : (int * float) list) : TreemapRect list =
+                    let rowArea = row |> List.sumBy snd
+                    if rw >= rh then
+                        let colW = if rh > epsilon then min rw (rowArea / rh) else 0.0
+                        row
+                        |> List.fold (fun (curY, acc) (idx, area) ->
+                            let cellH = if rowArea > epsilon then area / rowArea * rh else 0.0
+                            let rect =
+                                {
+                                    X = rx
+                                    Y = curY
+                                    W = colW
+                                    H = cellH
+                                    Index = idx
+                                }
+                            curY + cellH, rect :: acc) (ry, [])
+                        |> snd
+                        |> List.rev
                     else
-                        let placed = layoutRow rx ry rw rh row
-                        let rowArea = row |> List.sumBy snd
-                        let rx2, ry2, rw2, rh2 =
-                            if rw >= rh then rx + rowArea / rh, ry, rw - rowArea / rh, rh
-                            else rx, ry + rowArea / rw, rw, rh - rowArea / rw
-                        squarify items [] rx2 ry2 rw2 rh2 (acc @ placed)
+                        let rowH = if rw > epsilon then min rh (rowArea / rw) else 0.0
+                        row
+                        |> List.fold (fun (curX, acc) (idx, area) ->
+                            let cellW = if rowArea > epsilon then area / rowArea * rw else 0.0
+                            let rect =
+                                {
+                                    X = curX
+                                    Y = ry
+                                    W = cellW
+                                    H = rowH
+                                    Index = idx
+                                }
+                            curX + cellW, rect :: acc) (rx, [])
+                        |> snd
+                        |> List.rev
 
-            squarify normalised [] x y w h []
+                let rec squarify (items : (int * float) list) (row : (int * float) list) (rx : float) (ry : float) (rw : float) (rh : float) (acc : TreemapRect list) =
+                    match items with
+                    | [] ->
+                        if row.IsEmpty then acc
+                        else acc @ layoutRow rx ry rw rh row
+                    | item :: rest ->
+                        let shortSide = min rw rh
+                        let newRow = row @ [ item ]
+                        let rowVals = newRow |> List.map snd
+                        if row.IsEmpty || worst shortSide (row |> List.map snd) >= worst shortSide rowVals then
+                            squarify rest newRow rx ry rw rh acc
+                        else
+                            let placed = layoutRow rx ry rw rh row
+                            let rowArea = row |> List.sumBy snd
+                            let rx2, ry2, rw2, rh2 =
+                                if rw >= rh then
+                                    let delta = if rh > epsilon then min rw (rowArea / rh) else rw
+                                    rx + delta, ry, max 0.0 (rw - delta), rh
+                                else
+                                    let delta = if rw > epsilon then min rh (rowArea / rw) else rh
+                                    rx, ry + delta, rw, max 0.0 (rh - delta)
+                            squarify items [] rx2 ry2 rw2 rh2 (acc @ placed)
+
+                squarify normalised [] x y w h []

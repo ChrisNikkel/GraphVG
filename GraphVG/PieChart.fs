@@ -26,8 +26,12 @@ module PieChart =
             TitleFontSize = canvasSize * 0.022
         }
 
-    let withInnerRadius r chart = { chart with InnerRadius = clamp 0.0 0.95 r }
-    let withStartAngle a chart = { chart with StartAngle = a }
+    let withInnerRadius r chart =
+        let safeRadius = if Double.IsFinite r then clamp 0.0 0.95 r else 0.0
+        { chart with InnerRadius = safeRadius }
+    let withStartAngle a chart =
+        let safeAngle = if Double.IsFinite a then a else 0.0
+        { chart with StartAngle = safeAngle }
     let withTheme theme chart = { chart with Theme = theme }
     let withTitle title chart = { chart with Title = Some title }
     let withTitleFontSize size chart = { chart with TitleFontSize = size }
@@ -67,12 +71,16 @@ module PieChart =
             Svg.ofList [ bgEl ]
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
 
-        let validSlices = chart.Slices |> List.filter (fun (_, v) -> v > 0.0)
+        let validSlices = chart.Slices |> List.filter (fun (_, v) -> Double.IsFinite v && v > 0.0)
         if validSlices.IsEmpty then emptyResult ()
         else
             let total = validSlices |> List.sumBy snd
+            if not (Double.IsFinite total) || total <= 0.0 then emptyResult ()
+            else
             let hasLabels = not (List.isEmpty validSlices)
-            let isDonut = chart.InnerRadius > 0.0
+            let safeInnerRadius = if Double.IsFinite chart.InnerRadius then clamp 0.0 0.95 chart.InnerRadius else 0.0
+            let safeStartAngle = if Double.IsFinite chart.StartAngle then chart.StartAngle else 0.0
+            let isDonut = safeInnerRadius > 0.0
             let tau = 2.0 * Math.PI
 
             // Layout: leave right strip for legend
@@ -84,10 +92,10 @@ module PieChart =
             let cx = cs * 0.36
             let cy = cs * 0.5
             let outerR = cs * 0.28
-            let innerR = outerR * chart.InnerRadius
+            let innerR = outerR * safeInnerRadius
 
             // Convert user startAngle (0=top, clockwise) to math angle (0=right, CCW)
-            let baseAngle = -Math.PI / 2.0 + chart.StartAngle
+            let baseAngle = -Math.PI / 2.0 + safeStartAngle
             let cumFractions =
                 validSlices |> List.map snd |> List.scan (+) 0.0 |> List.map (fun v -> v / total)
 

@@ -3674,3 +3674,328 @@ module CalendarHeatmapTests =
         let rects = entries |> Series.calendarHeatmap |> Graph.createWithSeries |> GraphVG.toSvg |> clippedRects
         rects.Length = totalDays
         && rects |> List.forall (fun tag -> abs (attrFloat "width" tag - attrFloat "height" tag) < 0.01)
+
+module SecurityHardeningTests =
+
+    open System
+    open System.Threading.Tasks
+    open System.Xml.Linq
+    open FsCheck
+
+    let private withinSeconds (seconds : float) (operation : unit -> 'a) =
+        let work = Task.Run operation
+        Assert.True(work.Wait(TimeSpan.FromSeconds seconds), "operation did not finish in time")
+        work.Result
+
+    let private assertValidFiniteSvg (svg : string) =
+        Assert.Contains("<svg", svg)
+        for token in [ "NaN"; "Infinity"; "∞" ] do
+            Assert.False(svg.Contains token, sprintf "SVG contains non-finite token %s" token)
+        XDocument.Parse svg |> ignore
+
+    // Finding 1: Cyclic / deep / duplicate-edge Sunburst
+
+    [<Fact>]
+    let ``sunburst with cyclic parent links terminates without stack overflow`` () =
+        let cyclic =
+            [
+                { Label = "Root"; Value = 10.0; Parent = None }
+                { Label = "A"; Value = 5.0; Parent = Some "Root" }
+                { Label = "B"; Value = 5.0; Parent = Some "A" }
+                { Label = "A"; Value = 5.0; Parent = Some "B" }
+            ]
+        let selfLoop =
+            [
+                { Label = "Self"; Value = 10.0; Parent = None }
+                { Label = "Self"; Value = 5.0; Parent = Some "Self" }
+            ]
+        let pureCycle =
+            [
+                { Label = "X"; Value = 5.0; Parent = Some "Y" }
+                { Label = "Y"; Value = 5.0; Parent = Some "X" }
+            ]
+        for nodes in [ cyclic; selfLoop; pureCycle ] do
+            let mutable svg = ""
+            let thread = Threading.Thread((fun () -> svg <- Series.sunburst nodes |> Graph.createWithSeries |> GraphVG.toSvg), 512 * 1024)
+            thread.Start()
+            Assert.True(thread.Join(TimeSpan.FromSeconds 5.0))
+            assertValidFiniteSvg svg
+
+    [<Fact>]
+    let ``sunburst with deep chain and duplicate edges stays fast on small stack`` () =
+        let deepChain =
+            { Label = "n0"; Value = 1.0; Parent = None }
+            :: [ for i in 1 .. 300 -> { Label = sprintf "n%d" i; Value = 1.0; Parent = Some (sprintf "n%d" (i - 1)) } ]
+        let duplicateDag =
+            { Label = "n0"; Value = 1.0; Parent = None }
+            :: [ for i in 1 .. 30 do
+                    yield { Label = sprintf "n%d" i; Value = 1.0; Parent = Some (sprintf "n%d" (i - 1)) }
+                    yield { Label = sprintf "n%d" i; Value = 1.0; Parent = Some (sprintf "n%d" (i - 1)) } ]
+        for nodes in [ deepChain; duplicateDag ] do
+            let mutable svg = ""
+            let thread = Threading.Thread((fun () -> svg <- Series.sunburst nodes |> Graph.createWithSeries |> GraphVG.toSvg), 512 * 1024)
+            thread.Start()
+            Assert.True(thread.Join(TimeSpan.FromSeconds 5.0))
+            assertValidFiniteSvg svg
+
+    // Finding 2: Bounded ticks, grid counts, rings, samples, histogram bins
+
+    [<Fact>]
+    let ``log scale ticks handle non-positive domains, invalid bases, and tiny bases safely`` () =
+        let badScales =
+            [
+                Scale.log (0.0, 100.0) (0.0, 1000.0) 10.0
+                Scale.log (-10.0, 100.0) (0.0, 1000.0) 10.0
+                Scale.log (1.0, 100.0) (0.0, 1000.0) 1.0
+                Scale.log (1.0, 100.0) (0.0, 1000.0) 0.5
+                Scale.log (1.0, 100.0) (0.0, 1000.0) -2.0
+                Scale.log (nan, 100.0) (0.0, 1000.0) 10.0
+                Scale.log (1.0, infinity) (0.0, 1000.0) 10.0
+            ]
+        for scale in badScales do
+            let ticks = withinSeconds 2.0 (fun () -> Scale.ticks scale 5)
+            Assert.Empty(ticks)
+        let tinyBaseScale = Scale.log (1.0, 1000.0) (0.0, 1000.0) 1.000001
+        let tinyBaseTicks = withinSeconds 2.0 (fun () -> Scale.ticks tinyBaseScale 5)
+        Assert.True(tinyBaseTicks.Length <= 1001)
+        Assert.All(tinyBaseTicks, fun v -> Assert.True(Double.IsFinite v))
+
+    [<Fact>]
+    let ``axis tick interval, round ticks, and date ticks are bounded on extreme inputs`` () =
+        let scale = Scale.linear (0.0, 100.0) (0.0, 1000.0)
+        for interval in [ 1e-12; 0.0; -1.0; nan; infinity ] do
+            let axis = Axis.create Bottom scale |> Axis.withTickInterval interval
+            let labels = withinSeconds 2.0 (fun () -> Axis.formattedTickLabels axis)
+            Assert.True(labels.Length <= 1001)
+        let hugeCountTicks = withinSeconds 2.0 (fun () -> Scale.ticks scale 1_000_000_000)
+        Assert.True(hugeCountTicks.Length <= 1001)
+        let hugeRoundTicks = withinSeconds 2.0 (fun () -> Scale.roundTicks scale 1_000_000_000)
+        Assert.True(hugeRoundTicks.Length <= 1001)
+        let wideDateScale = Scale.linear (Axis.dateValue (DateTime(1900, 1, 1)), Axis.dateValue (DateTime(2900, 1, 1))) (0.0, 1000.0)
+        let dateAxis = Axis.create Bottom wideDateScale |> Axis.withDateTicks 1_000_000_000
+        let dateLabels = withinSeconds 2.0 (fun () -> Axis.formattedTickLabels dateAxis)
+        Assert.True(dateLabels.Length <= 1001)
+
+    [<Fact>]
+    let ``grid layout, radar rings, plot samples, and histogram bins guard extreme counts`` () =
+        let series = Series.line [ 0.0, 1.0; 1.0, 2.0 ]
+        for layout in [ SubplotLayout.Grid(0, 0); SubplotLayout.Grid(-3, 2); SubplotLayout.Grid(100000, 100000) ] do
+            let svg = withinSeconds 5.0 (fun () -> Graph.createWithSeries series |> Graph.withLayout layout |> GraphVG.toSvg)
+            assertValidFiniteSvg svg
+        let radarPt = { Axes = [ "A"; "B"; "C" ]; Values = [ 1.0; 2.0; 3.0 ] }
+        let radarSvg =
+            withinSeconds 5.0 (fun () ->
+                RadarChart.create [ radarPt ]
+                |> RadarChart.withRingCount 1_000_000
+                |> RadarChart.toSvg)
+        assertValidFiniteSvg radarSvg
+        let expr = Plot.parse "sin(x)" |> Result.defaultWith failwith
+        let plotted = withinSeconds 5.0 (fun () -> Plot.toSeries (0.0, 10.0) 10_000_000 expr)
+        Assert.True(plotted.Points.Length <= 20000)
+        for binCount in [ 0; -5; 1_000_000 ] do
+            let hist = withinSeconds 5.0 (fun () -> Series.histogramWithBins binCount [ 1.0; 2.0; 3.0; 4.0 ])
+            Assert.True(hist.Points.Length >= 1 && hist.Points.Length <= 1000)
+            Graph.createWithSeries hist |> GraphVG.toSvg |> assertValidFiniteSvg
+
+    // Finding 3: CalendarHeatmap amplification DoS
+
+    [<Fact>]
+    let ``calendarHeatmap caps extreme date spans to prevent amplification DoS`` () =
+        let entries =
+            [
+                DateTime(1, 1, 1), 1.0
+                DateTime(9999, 12, 31), 2.0
+            ]
+        let svg = withinSeconds 5.0 (fun () -> entries |> Series.calendarHeatmap |> Graph.createWithSeries |> GraphVG.toSvg)
+        assertValidFiniteSvg svg
+        let rectCount = Text.RegularExpressions.Regex.Matches(svg, "<rect\\b").Count
+        Assert.True(rectCount <= 4000, sprintf "Expected bounded rect count, got %d" rectCount)
+
+    // Finding 4: Plot symbolic blowup and ExpressionLimits gaps
+
+    [<Fact>]
+    let ``plot parse rejects deeply nested variable powers`` () =
+        let rightNested = String.concat "^" (List.replicate 25 "x")
+        Assert.True(Plot.parse rightNested |> Result.isError)
+        let mutable leftNested = "x"
+        for _ in 1 .. 15 do
+            leftNested <- sprintf "(%s)^x" leftNested
+        Assert.True(Plot.parse leftNested |> Result.isError)
+
+    [<Fact>]
+    let ``plot parse rejects unmatched closing parentheses followed by deep nesting`` () =
+        let input = String.replicate 100 ")" + String.replicate 100 "(" + "x" + String.replicate 100 ")"
+        let mutable rejected = false
+        let thread = Threading.Thread((fun () -> rejected <- Plot.parse input |> Result.isError), 512 * 1024)
+        thread.Start()
+        Assert.True(thread.Join(TimeSpan.FromSeconds 5.0))
+        Assert.True(rejected)
+
+    [<Theory>]
+    [<InlineData("sin^999999999(2)")>]
+    [<InlineData("cos^999999999(0)")>]
+    [<InlineData("ln^999999999(e^2)")>]
+    [<InlineData("sin^(-999999999)(2)")>]
+    let ``plot parse rejects huge function powers`` (input : string) =
+        let result = withinSeconds 5.0 (fun () -> Plot.parse input)
+        Assert.True(Result.isError result)
+
+    [<Fact>]
+    let ``plot parse accepts normal function powers`` () =
+        Assert.True(Plot.parse "sin^2(x) + cos^2(x)" |> Result.isOk)
+
+    [<Fact>]
+    let ``repeated plot derivative and non-differentiable autoRange finish safely`` () =
+        let xPowX = Plot.parse "x^x" |> Result.defaultWith failwith
+        withinSeconds 5.0 (fun () ->
+            let mutable current = xPowX
+            for _ in 1 .. 15 do
+                current <- Plot.derivative current
+            let lo, hi = Plot.autoRange (0.1, 2.0) xPowX
+            Assert.True(Double.IsFinite lo && Double.IsFinite hi))
+        let absExpr = Plot.parse "|x|" |> Result.defaultWith failwith
+        let lo, hi = withinSeconds 5.0 (fun () -> Plot.autoRange (-5.0, 5.0) absExpr)
+        Assert.True(Double.IsFinite lo && Double.IsFinite hi && lo <= 0.0 && hi >= 5.0)
+        Assert.True(Plot.parse null |> Result.isError)
+        Assert.Empty((Plot.toSeries (nan, 1.0) 10 absExpr).Points)
+        Assert.Empty(Plot.roots (nan, infinity) absExpr)
+
+    // Finding 5: Non-finite values, treemap, empty inputs, empty pens, mismatched stacks, null strings
+
+    [<Fact>]
+    let ``standalone charts and special series sanitize non-finite and negative inputs`` () =
+        PieChart.create [ "A", 10.0; "B", infinity; "C", nan; "D", -5.0 ]
+        |> PieChart.withInnerRadius nan
+        |> PieChart.withStartAngle infinity
+        |> PieChart.toSvg
+        |> assertValidFiniteSvg
+
+        PieChart.create [ "A", Double.MaxValue; "B", Double.MaxValue ]
+        |> PieChart.toSvg
+        |> assertValidFiniteSvg
+
+        RadarChart.create [ { Axes = [ "A"; "B"; "C" ]; Values = [ 1.0; infinity; nan ] } ]
+        |> RadarChart.toSvg
+        |> assertValidFiniteSvg
+
+        SlopeChart.create
+            [
+                { Label = "Good"; Left = 1.0; Right = 2.0 }
+                { Label = "Inf"; Left = infinity; Right = 3.0 }
+                { Label = "NaN"; Left = nan; Right = -infinity }
+            ]
+        |> SlopeChart.toSvg
+        |> assertValidFiniteSvg
+
+        SlopeChart.create [ { Label = "OnlyBad"; Left = nan; Right = infinity } ]
+        |> SlopeChart.toSvg
+        |> assertValidFiniteSvg
+
+        Series.bullet
+            [
+                {
+                    Label = Some "KPI"
+                    Actual = infinity
+                    Target = nan
+                    Ranges = [ { Threshold = -5.0; Label = None }; { Threshold = infinity; Label = None }; { Threshold = 10.0; Label = None } ]
+                }
+            ]
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertValidFiniteSvg
+
+        Series.parallelSets [ "D1"; "D2" ] [ [ "A"; "X" ], 10.0; [ "B"; "Y" ], infinity; [ "C"; "Z" ], nan; [ "D"; "W" ], -5.0 ]
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertValidFiniteSvg
+
+        Series.sunburst
+            [
+                { Label = "R"; Value = 10.0; Parent = None }
+                { Label = "Inf"; Value = infinity; Parent = Some "R" }
+                { Label = "Nan"; Value = nan; Parent = Some "R" }
+                { Label = "Neg"; Value = -5.0; Parent = Some "R" }
+            ]
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertValidFiniteSvg
+
+        for badRadius in [ 0.0; -1.0; nan; infinity ] do
+            Series.hexbin badRadius [ 0.0, 0.0; 1.0, 1.0 ]
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+            |> assertValidFiniteSvg
+            Assert.Empty(CommonMath.hexbinBins badRadius [ 0.0, 0.0; 1.0, 1.0 ])
+
+    [<Fact>]
+    let ``squarifiedTreemap handles zero, negative, and non-finite values without NaN or negative dimensions`` () =
+        let cases =
+            [
+                [ 0.0; 10.0; 20.0 ]
+                [ -5.0; 10.0; 0.0; nan; infinity ]
+                [ 0.0; 0.0; -1.0 ]
+                []
+            ]
+        for values in cases do
+            let rects = CommonMath.squarifiedTreemap 0.0 0.0 100.0 100.0 values
+            Assert.All(rects, fun r ->
+                Assert.True(Double.IsFinite r.X && Double.IsFinite r.Y && Double.IsFinite r.W && Double.IsFinite r.H)
+                Assert.True(r.W >= 0.0 && r.H >= 0.0))
+        Assert.Empty(CommonMath.squarifiedTreemap 0.0 0.0 0.0 100.0 [ 1.0; 2.0 ])
+        Assert.Empty(CommonMath.squarifiedTreemap 0.0 0.0 -10.0 100.0 [ 1.0; 2.0 ])
+
+    [<Property>]
+    let ``squarifiedTreemap always produces finite non-negative rectangles`` (values : float list) =
+        let rects = CommonMath.squarifiedTreemap 0.0 0.0 100.0 100.0 values
+        rects
+        |> List.forall (fun r ->
+            Double.IsFinite r.X && Double.IsFinite r.Y && Double.IsFinite r.W && Double.IsFinite r.H
+            && r.W >= 0.0 && r.H >= 0.0)
+
+    [<Fact>]
+    let ``empty and all-NaN inputs do not crash histogram, box, violin, empty pens, or mismatched stacked series`` () =
+        for emptyOrBad in [ []; [ nan; infinity; -infinity ] ] do
+            Series.histogram emptyOrBad |> Graph.createWithSeries |> GraphVG.toSvg |> assertValidFiniteSvg
+            Series.box emptyOrBad |> Graph.createWithSeries |> GraphVG.toSvg |> assertValidFiniteSvg
+            Series.violin emptyOrBad |> Graph.createWithSeries |> GraphVG.toSvg |> assertValidFiniteSvg
+
+        let emptyPensTheme = Theme.light |> Theme.withPens []
+        Assert.Equal(emptyPensTheme.AxisPen, Theme.penForSeries 0 emptyPensTheme)
+        Assert.Equal(Theme.light.Pens.[Theme.light.Pens.Length - 1], Theme.penForSeries -1 Theme.light)
+        Series.line [ 0.0, 1.0; 1.0, 2.0 ]
+        |> Graph.createWithSeries
+        |> Graph.withTheme emptyPensTheme
+        |> GraphVG.toSvg
+        |> assertValidFiniteSvg
+
+        let stackKinds = [ StackedArea; NormalizedStackedArea; Streamgraph; StackedBar; NormalizedStackedBar ]
+        for kind in stackKinds do
+            let s1 = Series.create kind [ 1.0, 10.0; 2.0, 20.0; 3.0, 30.0 ]
+            let s2 = Series.create kind [ 1.0, 5.0; 2.0, 15.0 ]
+            let sEmpty = Series.create kind []
+            Graph.createWithSeries s1 |> Graph.addSeries s2 |> GraphVG.toSvg |> assertValidFiniteSvg
+            Graph.createWithSeries s2 |> Graph.addSeries s1 |> GraphVG.toSvg |> assertValidFiniteSvg
+            Graph.createWithSeries sEmpty |> Graph.addSeries s1 |> GraphVG.toSvg |> assertValidFiniteSvg
+
+    [<Fact>]
+    let ``null strings do not crash text measurement, xml sanitization, or chart rendering`` () =
+        Assert.Equal(0.0, CommonMath.estimatedTextWidth 12.0 null)
+        let graph =
+            Series.line [ 0.0, 1.0; 1.0, 2.0 ]
+            |> Series.withLabel null
+            |> Graph.createWithSeries
+            |> Graph.withTitle null
+            |> Graph.withLegend (Legend.create LegendRight)
+        let axisWithNullFormatter = graph.XAxis |> Option.map (Axis.withTickFormat (fun _ -> null))
+        { graph with XAxis = axisWithNullFormatter } |> GraphVG.toSvg |> assertValidFiniteSvg
+
+        SlopeChart.create [ { Label = null; Left = 1.0; Right = 2.0 } ]
+        |> SlopeChart.withLeftLabel null
+        |> SlopeChart.withRightLabel null
+        |> SlopeChart.toSvg
+        |> assertValidFiniteSvg
+
+        Series.sunburst [ { Label = null; Value = 5.0; Parent = None } ]
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertValidFiniteSvg

@@ -12,7 +12,9 @@ module internal XmlText =
     /// Drops characters XML 1.0 forbids even when escaped; one would make the whole document invalid.
     /// SharpVG escapes markup but leaves these in place.
     let removeInvalidCharacters (text : string) =
-        let builder = Text.StringBuilder text.Length
-        for rune in text.EnumerateRunes() do
-            if isAllowed rune then builder.Append(rune.ToString()) |> ignore
-        builder.ToString()
+        if isNull text then ""
+        else
+            let builder = Text.StringBuilder text.Length
+            for rune in text.EnumerateRunes() do
+                if isAllowed rune then builder.Append(rune.ToString()) |> ignore
+            builder.ToString()

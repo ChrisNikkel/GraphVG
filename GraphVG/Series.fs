@@ -288,42 +288,56 @@ module Series =
 
     // ── Histogram ─────────────────────────────────────────────────────────────
 
+    let private maximumHistogramBins = 1000
+
     let private defaultBinCount (values : float list) =
-        max 5 (int (System.Math.Ceiling(1.0 + System.Math.Log(float values.Length, 2.0))))
+        if values.IsEmpty then 1
+        else max 5 (min maximumHistogramBins (int (System.Math.Ceiling(1.0 + System.Math.Log(float values.Length, 2.0)))))
 
     let histogramWithBins (binCount : int) (rawValues : float list) =
         let values = rawValues |> List.filter Double.IsFinite
-        let sorted = List.sort values
-        let minimum = List.head sorted
-        let maximum = List.last sorted
-        let binWidth = (maximum - minimum) / float binCount
-        let bins =
-            [ 0 .. binCount - 1 ]
-            |> List.map (fun i ->
-                let left = minimum + float i * binWidth
-                let right = if i = binCount - 1 then maximum + epsilon else left + binWidth
-                let count = values |> List.filter (fun v -> v >= left && v < right) |> List.length
-                left, float count)
-        create (Histogram binWidth) bins
+        let safeBinCount = max 1 (min maximumHistogramBins binCount)
+        match List.sort values with
+        | [] -> create (Histogram 1.0) []
+        | sorted ->
+            let minimum = List.head sorted
+            let maximum = List.last sorted
+            let binWidth = (maximum - minimum) / float safeBinCount
+            let counts = Array.zeroCreate<int> safeBinCount
+            for v in values do
+                let idx =
+                    if binWidth <= 0.0 then safeBinCount - 1
+                    else
+                        let raw = int (floor ((v - minimum) / binWidth)) |> max 0 |> min (safeBinCount - 1)
+                        if raw > 0 && v < minimum + float raw * binWidth then raw - 1
+                        elif raw < safeBinCount - 1 && v >= minimum + float (raw + 1) * binWidth then raw + 1
+                        else raw
+                counts.[idx] <- counts.[idx] + 1
+            let bins =
+                [ for i in 0 .. safeBinCount - 1 -> minimum + float i * binWidth, float counts.[i] ]
+            create (Histogram binWidth) bins
 
     let histogram (values : float list) =
-        histogramWithBins (defaultBinCount values) values
+        let finite = values |> List.filter Double.IsFinite
+        histogramWithBins (defaultBinCount finite) finite
 
     // ── Box plot / Violin (shared summary) ────────────────────────────────────
 
     let private boxSummaryPoints (position : float) (values : float list) =
         let sorted = values |> List.filter Double.IsFinite |> List.sort |> Array.ofList
         let n = Array.length sorted
-        let percentile p =
-            let idx = p * float (n - 1)
-            let lower = int (floor idx)
-            let upper = min (n - 1) (int (ceil idx))
-            sorted.[lower] + (idx - float lower) * (float sorted.[upper] - float sorted.[lower])
-        [ position, sorted.[0]
-          position, percentile 0.25
-          position, percentile 0.50
-          position, percentile 0.75
-          position, sorted.[n - 1] ]
+        if n = 0 || not (Double.IsFinite position) then []
+        else
+            let percentile p =
+                let idx = p * float (n - 1)
+                let lower = int (floor idx)
+                let upper = min (n - 1) (int (ceil idx))
+                sorted.[lower] + (idx - float lower) * (float sorted.[upper] - float sorted.[lower])
+            [ position, sorted.[0]
+              position, percentile 0.25
+              position, percentile 0.50
+              position, percentile 0.75
+              position, sorted.[n - 1] ]
 
     let boxAt (position : float) (values : float list) =
         create Box (boxSummaryPoints position values)
@@ -414,6 +428,7 @@ module Series =
                 List.zip keep values |> List.filter fst |> List.map snd
             else values
         let finiteOrZero value = if Double.IsFinite value then value else 0.0
+        let finiteNonNegative value = if Double.IsFinite value && value > 0.0 then value else 0.0
         match series.Kind with
         | Candlestick bars ->
             let finiteBars = bars |> List.filter isFiniteBar
@@ -430,9 +445,42 @@ module Series =
             { series with
                 Kind = CalendarHeatmap finiteEntries
                 Points = CalendarLayout.pointsOf finiteEntries }
+        | Bullet bullets ->
+            let sanitized =
+                bullets
+                |> List.map (fun b ->
+                    {
+                        Label = b.Label
+                        Actual = finiteNonNegative b.Actual
+                        Target = finiteNonNegative b.Target
+                        Ranges =
+                            b.Ranges
+                            |> List.map (fun r ->
+                                {
+                                    Threshold = finiteNonNegative r.Threshold
+                                    Label = r.Label
+                                })
+                    })
+            { series with Kind = Bullet sanitized }
+        | ParallelSets(dimensions, flows) ->
+            let finiteFlows = flows |> List.filter (fun f -> Double.IsFinite f.Weight && f.Weight > 0.0)
+            { series with Kind = ParallelSets(dimensions, finiteFlows) }
+        | Sunburst nodes ->
+            let sanitizedNodes =
+                nodes
+                |> List.map (fun n ->
+                    {
+                        Label = n.Label
+                        Value = finiteNonNegative n.Value
+                        Parent = n.Parent
+                    })
+            { series with Kind = Sunburst sanitizedNodes }
+        | Hexbin radius when not (Double.IsFinite radius) || radius <= 0.0 ->
+            { series with Points = [] }
         | _ when List.forall id keep ->
             match series.Kind with
             | Violin values -> { series with Kind = Violin (values |> List.filter Double.IsFinite) }
+            | RidgeLine values -> { series with Kind = RidgeLine (values |> List.filter Double.IsFinite) }
             | _ -> series
         | SegmentedLine ->
             { series with Points = series.Points |> List.map (fun point -> if isFinitePoint point then point else (nan, nan)) }
@@ -513,7 +561,9 @@ module Series =
             | Some calendar -> (-0.5, float calendar.WeekCount - 0.5), (-0.5, 6.5)
         | Band highs ->
             let xs, yLows = series.Points |> List.unzip
-            (List.min xs, List.max xs), (List.min yLows, List.max highs)
+            let finiteHighs = highs |> List.filter Double.IsFinite
+            let yMax = List.fold max (List.max yLows) finiteHighs
+            (List.min xs, List.max xs), (List.min yLows, yMax)
         | Waterfall _ ->
             let xs, deltas = series.Points |> List.unzip
             let runningTotals = deltas |> List.scan (+) 0.0
@@ -524,11 +574,12 @@ module Series =
             let yMax = bars |> List.map (fun b -> b.High) |> List.max
             (List.min xs, List.max xs), (yMin, yMax)
         | RidgeLine rawValues ->
-            let xs, ys = series.Points |> List.unzip
+            let _, ys = series.Points |> List.unzip
             let yBaseline = if ys.IsEmpty then 0.0 else List.min ys
             let height = series.PointRadius |> Option.defaultValue 1.0
-            let xMin = if rawValues.IsEmpty then 0.0 else List.min rawValues
-            let xMax = if rawValues.IsEmpty then 1.0 else List.max rawValues
+            let finiteRaw = rawValues |> List.filter Double.IsFinite
+            let xMin = if finiteRaw.IsEmpty then 0.0 else List.min finiteRaw
+            let xMax = if finiteRaw.IsEmpty then 1.0 else List.max finiteRaw
             (xMin, xMax), (yBaseline, yBaseline + height)
         | StripPlot ->
             let xs, ys = series.Points |> List.unzip
@@ -541,7 +592,7 @@ module Series =
         | Dumbbell x2Values ->
             let x1s = series.Points |> List.map fst
             let ys = series.Points |> List.map snd
-            let allX = x1s @ x2Values
+            let allX = x1s @ (x2Values |> List.filter Double.IsFinite)
             (List.min allX, List.max allX), (List.min ys - 0.5, List.max ys + 0.5)
         | SegmentedLine ->
             let finite = series.Points |> List.filter (fun (x, y) -> not (Double.IsNaN x || Double.IsNaN y))
@@ -551,12 +602,12 @@ module Series =
             let xs, ys = series.Points |> List.unzip
             let yMin, yMax =
                 match series.ErrorBars with
-                | None ->
-                    List.min ys, List.max ys
-                | Some (Symmetric errors) ->
+                | Some (Symmetric errors) when errors.Length = ys.Length ->
                     List.map2 (fun y e -> y - e) ys errors |> List.min,
                     List.map2 (fun y e -> y + e) ys errors |> List.max
-                | Some (Asymmetric (lows, highs)) ->
+                | Some (Asymmetric (lows, highs)) when lows.Length = ys.Length && highs.Length = ys.Length ->
                     List.map2 (fun y lo -> y - lo) ys lows |> List.min,
                     List.map2 (fun y hi -> y + hi) ys highs |> List.max
+                | _ ->
+                    List.min ys, List.max ys
             (List.min xs, List.max xs), (yMin, yMax)
