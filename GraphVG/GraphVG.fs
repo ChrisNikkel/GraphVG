@@ -128,6 +128,52 @@ module GraphVG =
             | None -> r = 0 && c = 0
             | Some (pr, pc) -> pr = r && pc = c
 
+        let panelTitleAt r c =
+            graph.PanelTitles
+            |> Map.tryFind (r, c)
+            |> Option.filter (fun title -> not (System.String.IsNullOrEmpty title))
+
+        let axisKind (axisOpt : Axis option) =
+            match axisOpt with
+            | Some axis ->
+                match axis.Ticks with
+                | LabeledTicks labels -> Some (Choice1Of2 labels)
+                | DateTicks target -> Some (Choice2Of2 target)
+                | _ -> None
+            | None -> None
+
+        let xAxisSpecial = axisKind graph.XAxis
+        let yAxisSpecial = axisKind graph.YAxis
+        let xIsCategory = match xAxisSpecial with Some (Choice1Of2 _) -> true | _ -> false
+        let yIsCategory = match yAxisSpecial with Some (Choice1Of2 _) -> true | _ -> false
+        let hasEdgeAxes = xAxisSpecial.IsSome || yAxisSpecial.IsSome
+
+        let panelTitleFontSize = min (canvasSize * 0.016) (max (canvasSize * 0.010) (innerPad * 0.42))
+        let panelAxisFontSize =
+            match graph.YAxis |> Option.orElse graph.XAxis with
+            | Some axis -> axis.FontSize
+            | None -> canvasSize * 0.012
+        let yCategoryWidth =
+            match yAxisSpecial with
+            | Some (Choice1Of2 labels) ->
+                labels
+                |> List.map (snd >> estimatedTextWidth panelAxisFontSize)
+                |> List.fold max 0.0
+            | _ -> 0.0
+
+        let leftPad =
+            if yIsCategory then min (panelW * 0.42) (max innerPad (yCategoryWidth + canvasSize * 0.03))
+            elif hasEdgeAxes then min (panelW * 0.30) (max innerPad (canvasSize * 0.055))
+            else innerPad
+        let rightPad =
+            if yIsCategory then min (panelW * 0.20) (innerPad * 0.55)
+            else innerPad
+        let bottomPad = innerPad
+        let topPadForRow r =
+            let rowHasTitle = [ 0 .. cols - 1 ] |> List.exists (fun c -> (panelTitleAt r c).IsSome)
+            if rowHasTitle then min (panelH * 0.35) (innerPad + panelTitleFontSize * 1.1)
+            else innerPad
+
         let padded (lo, hi) =
             let span = max (hi - lo) 1e-10
             lo - span * 0.1, hi + span * 0.1
@@ -172,7 +218,8 @@ module GraphVG =
                         let lo = min 0.0 (fst rawBounds)
                         let hi = max 0.0 (snd rawBounds)
                         let span = max (hi - lo) 1e-10
-                        lo - span * 0.1, hi + span * 0.1
+                        let paddedLo = if lo >= 0.0 then 0.0 else lo - span * 0.1
+                        paddedLo, hi + span * 0.1
                     else
                         padded rawBounds
                 Scale.linear domain pixelRange
@@ -194,42 +241,119 @@ module GraphVG =
                 | Scale.Log((lowest, _), _, _) -> lowest
             Scale.apply crossingScale target |> clamp pixMin pixMax
 
-        let includeZeroKind kind =
+        let includeZeroYKind kind =
             match kind with
-            | Bar | HorizontalBar | StackedBar | NormalizedStackedBar
+            | Bar | StackedBar | NormalizedStackedBar
             | Area | StackedArea | NormalizedStackedArea
-            | Lollipop | HorizontalLollipop | Waterfall _ | Histogram _ -> true
+            | Lollipop | Waterfall _ | Histogram _ -> true
             | _ -> false
+
+        let includeZeroXKind kind =
+            match kind with
+            | HorizontalBar | HorizontalLollipop | HorizontalStackedBar | HorizontalNormalizedStackedBar -> true
+            | _ -> false
+
+        let computeSeriesExtents (seriesList : Series list) =
+            let allBounds = seriesList |> List.map Series.bounds
+            let stackedXMin, stackedXMax = Graph.stackedDomain seriesList |> Option.defaultValue (infinity, -infinity)
+            let domMin = allBounds |> List.map (fst >> fst) |> List.fold min stackedXMin
+            let domMax = allBounds |> List.map (fst >> snd) |> List.fold max stackedXMax
+            let stackedYMin, stackedYMax = Graph.stackedRange seriesList |> Option.defaultValue (infinity, -infinity)
+            let rMin = allBounds |> List.map (snd >> fst) |> List.fold min stackedYMin
+            let rMax = allBounds |> List.map (snd >> snd) |> List.fold max stackedYMax
+            (domMin, domMax), (rMin, rMax)
+
+        let assignedSeries =
+            graph.Series
+            |> List.filter (fun s ->
+                match s.Panel with
+                | None -> true
+                | Some (pr, pc) -> pr >= 0 && pr < rows && pc >= 0 && pc < cols)
+
+        let sharedExtents =
+            if assignedSeries.IsEmpty then None
+            else Some (computeSeriesExtents assignedSeries)
+
+        let shareX = graph.SharedAxes = ShareX || graph.SharedAxes = ShareBoth
+        let shareY = graph.SharedAxes = ShareY || graph.SharedAxes = ShareBoth
+
+        let applyTemplate (template : Axis option) (special : Choice<(float * string) list, int> option) (axis : Axis) =
+            let withTicks =
+                match special with
+                | Some (Choice1Of2 labels) ->
+                    { axis with
+                        Ticks = LabeledTicks labels
+                        HideOriginTick = false
+                        HideOriginLabel = false }
+                | Some (Choice2Of2 target) ->
+                    { axis with
+                        Ticks = DateTicks (min 5 target)
+                        HideOriginTick = false
+                        HideOriginLabel = false }
+                | None -> axis
+            match template |> Option.bind (fun t -> t.TickFormat) with
+            | Some fmt -> { withTicks with TickFormat = Some fmt }
+            | None -> withTicks
 
         let panelClips, panelElements =
             [ for r in 0..rows-1 do
+                let topPad = topPadForRow r
                 for c in 0..cols-1 do
                     let panelSeries = graph.Series |> List.filter (inPanel r c)
+                    let titleOpt = panelTitleAt r c
+                    let xPixMin = float c * panelW + leftPad
+                    let xPixMax = float c * panelW + panelW - rightPad
+                    let yPixMin = float r * panelH + topPad
+                    let yPixMax = float r * panelH + panelH - bottomPad
+                    let panelTitleEls =
+                        titleOpt
+                        |> Option.map (fun title ->
+                            Text.create (Point.ofFloats ((xPixMin + xPixMax) / 2.0, float r * panelH + canvasSize * 0.012)) title
+                            |> Text.withFontSize panelTitleFontSize
+                            |> Text.withAnchor Middle
+                            |> Text.withBaseline HangingBaseline
+                            |> Element.createWithStyle (Style.empty |> Style.withFill graph.Theme.AxisPen.Color))
+                        |> Option.toList
                     if not panelSeries.IsEmpty then
-                        let xPixMin = float c * panelW + innerPad
-                        let xPixMax = float c * panelW + panelW - innerPad
-                        let yPixMin = float r * panelH + innerPad
-                        let yPixMax = float r * panelH + panelH - innerPad
-
-                        let allBounds = panelSeries |> List.map Series.bounds
-                        let domMin = allBounds |> List.map (fst >> fst) |> List.reduce min
-                        let domMax = allBounds |> List.map (fst >> snd) |> List.reduce max
-                        let stackedMin, stackedMax = Graph.stackedRange panelSeries |> Option.defaultValue (infinity, -infinity)
-                        let rMin = allBounds |> List.map (snd >> fst) |> List.fold min stackedMin
-                        let rMax = allBounds |> List.map (snd >> snd) |> List.fold max stackedMax
+                        let localXBounds, localYBounds = computeSeriesExtents panelSeries
+                        let xSourceSeries = if shareX then assignedSeries else panelSeries
+                        let ySourceSeries = if shareY then assignedSeries else panelSeries
+                        let xRawBounds =
+                            match shareX, sharedExtents with
+                            | true, Some (sharedX, _) -> sharedX
+                            | _ -> localXBounds
+                        let yRawBounds =
+                            match shareY, sharedExtents with
+                            | true, Some (_, sharedY) -> sharedY
+                            | _ -> localYBounds
 
                         let xScale =
-                            buildPanelScale graph.XScale (xPixMin, xPixMax) (domMin, domMax) false
-                                (fun () -> panelSeries |> List.collect positiveXValues)
+                            if xIsCategory then
+                                Scale.linear (Scale.domain graph.XScale) (pixelRangeFor graph.XScale (xPixMin, xPixMax))
+                            else
+                                buildPanelScale graph.XScale (xPixMin, xPixMax) xRawBounds
+                                    (xSourceSeries |> List.exists (fun s -> includeZeroXKind s.Kind))
+                                    (fun () -> xSourceSeries |> List.collect positiveXValues)
                         let yScale =
-                            buildPanelScale graph.YScale (yPixMin, yPixMax) (rMin, rMax)
-                                (panelSeries |> List.exists (fun s -> includeZeroKind s.Kind))
-                                (fun () -> panelSeries |> List.collect positiveYValues)
+                            if yIsCategory then
+                                Scale.linear (Scale.domain graph.YScale) (pixelRangeFor graph.YScale (yPixMin, yPixMax))
+                            else
+                                buildPanelScale graph.YScale (yPixMin, yPixMax) yRawBounds
+                                    (ySourceSeries |> List.exists (fun s -> includeZeroYKind s.Kind))
+                                    (fun () -> ySourceSeries |> List.collect positiveYValues)
 
-                        let xAxisY = panelAxisPosition yScale (yPixMin, yPixMax)
-                        let yAxisX = panelAxisPosition xScale (xPixMin, xPixMax)
-                        let xAxis = Axis.create (HorizontalAt xAxisY) xScale |> Axis.hideOrigin
-                        let yAxis = Axis.create (VerticalAt yAxisX) yScale |> Axis.hideOrigin
+                        let xAxis, yAxis, axisElements =
+                            if hasEdgeAxes then
+                                let xAxis = Axis.create Bottom xScale |> applyTemplate graph.XAxis xAxisSpecial
+                                let yAxis = Axis.create AxisPosition.Left yScale |> applyTemplate graph.YAxis yAxisSpecial
+                                let panelBox = xPixMin, yPixMin, xPixMax - xPixMin, yPixMax - yPixMin
+                                xAxis, yAxis, [ xAxis; yAxis ] |> List.collect (Axis.toElementsInPanel panelBox graph.Theme graph.LayoutSpacing)
+                            else
+                                let xAxisY = panelAxisPosition yScale (yPixMin, yPixMax)
+                                let yAxisX = panelAxisPosition xScale (xPixMin, xPixMax)
+                                let xAxis = Axis.create (HorizontalAt xAxisY) xScale |> Axis.hideOrigin |> applyTemplate graph.XAxis None
+                                let yAxis = Axis.create (VerticalAt yAxisX) yScale |> Axis.hideOrigin |> applyTemplate graph.YAxis None
+                                xAxis, yAxis, [ xAxis; yAxis ] |> List.collect (Axis.toElementsOnCanvas size graph.Theme graph.LayoutSpacing)
 
                         let panelGraph =
                             { graph with
@@ -259,10 +383,13 @@ module GraphVG =
                                 xAxis |> Axis.toGridElementsWithin (yPixMin, yPixMax) graph.Theme
                                 yAxis |> Axis.toGridElementsWithin (xPixMin, xPixMax) graph.Theme
                                 clippedSeries plotArea panelGraph
-                                [ xAxis; yAxis ] |> List.collect (Axis.toElementsOnCanvas size graph.Theme graph.LayoutSpacing)
+                                axisElements
+                                panelTitleEls
                             ]
                             |> List.concat
-                        clipPaths plotArea panelGraph, elements ]
+                        clipPaths plotArea panelGraph, elements
+                    elif not panelTitleEls.IsEmpty then
+                        [], panelTitleEls ]
             |> List.unzip
 
         let sepStyle =
@@ -291,10 +418,24 @@ module GraphVG =
         |> toSvgWithClips (List.concat panelClips)
         |> Svg.withViewBox (viewBoxForPadding padding size)
 
+    let private applyAccessibility (graph : Graph) (svg : Svg) =
+        let effectiveTitle =
+            graph.AccessibleTitle
+            |> Option.orElse graph.Title
+            |> Option.filter (fun text -> not (System.String.IsNullOrEmpty text))
+        let withTitle =
+            match effectiveTitle with
+            | Some title -> svg |> Svg.withTitle title
+            | None -> svg
+        match graph.Description |> Option.filter (fun text -> not (System.String.IsNullOrEmpty text)) with
+        | Some desc -> withTitle |> Svg.withDescription desc
+        | None -> withTitle
+
     let private buildSvg (graph : Graph) =
         match graph.Layout with
-        | SubplotLayout.Single     -> buildSingleSvg graph
+        | SubplotLayout.Single -> buildSingleSvg graph
         | SubplotLayout.Grid(r, c) -> buildGridSvg graph r c
+        |> applyAccessibility graph
 
     // ── Public API ────────────────────────────────────────────────────────────
 

@@ -11,6 +11,8 @@ type PieChart =
         StartAngle : float
         Theme : Theme
         Title : string option
+        AccessibleTitle : string option
+        Description : string option
         TitleFontSize : float
     }
 
@@ -23,6 +25,8 @@ module PieChart =
             StartAngle = 0.0
             Theme = Theme.empty
             Title = None
+            AccessibleTitle = None
+            Description = None
             TitleFontSize = canvasSize * 0.022
         }
 
@@ -34,6 +38,8 @@ module PieChart =
         { chart with StartAngle = safeAngle }
     let withTheme theme chart = { chart with Theme = theme }
     let withTitle title chart = { chart with Title = Some title }
+    let withAccessibleTitle (title : string) (chart : PieChart) = { chart with AccessibleTitle = Option.ofObj title }
+    let withDescription (description : string) (chart : PieChart) = { chart with Description = Option.ofObj description }
     let withTitleFontSize size chart = { chart with TitleFontSize = size }
 
     // ── Arc helpers ───────────────────────────────────────────────────────────
@@ -62,6 +68,19 @@ module PieChart =
 
     // ── Rendering ─────────────────────────────────────────────────────────────
 
+    let private applyAccessibility (chart : PieChart) (svg : Svg) =
+        let effectiveTitle =
+            chart.AccessibleTitle
+            |> Option.orElse chart.Title
+            |> Option.filter (fun text -> not (String.IsNullOrEmpty text))
+        let withTitle =
+            match effectiveTitle with
+            | Some title -> svg |> Svg.withTitle title
+            | None -> svg
+        match chart.Description |> Option.filter (fun text -> not (String.IsNullOrEmpty text)) with
+        | Some desc -> withTitle |> Svg.withDescription desc
+        | None -> withTitle
+
     let private buildSvg (chart : PieChart) =
         let cs = canvasSize
         let bgEl =
@@ -70,6 +89,7 @@ module PieChart =
         let emptyResult () =
             Svg.ofList [ bgEl ]
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
+            |> applyAccessibility chart
 
         let validSlices = chart.Slices |> List.filter (fun (_, v) -> Double.IsFinite v && v > 0.0)
         if validSlices.IsEmpty then emptyResult ()
@@ -212,6 +232,7 @@ module PieChart =
             |> List.concat
             |> Svg.ofList
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
+            |> applyAccessibility chart
 
     let toSvg (chart : PieChart) =
         buildSvg chart |> Svg.toString |> XmlText.removeInvalidCharacters

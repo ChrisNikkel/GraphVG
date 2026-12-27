@@ -20,6 +20,8 @@ type Graph =
         RightAxis : Axis option
         Theme : Theme
         Title : string option
+        AccessibleTitle : string option
+        Description : string option
         TitleStyle : TitleStyle
         Annotations : Annotation list
         Legend : Legend option
@@ -28,6 +30,8 @@ type Graph =
         Width : float
         Height : float
         Layout : SubplotLayout
+        PanelTitles : Map<int * int, string>
+        SharedAxes : SharedAxes
     }
 
 module Graph =
@@ -106,6 +110,8 @@ module Graph =
             RightAxis = None
             Theme = Theme.empty
             Title = None
+            AccessibleTitle = None
+            Description = None
             TitleStyle = TitleStyle.defaults
             Annotations = []
             Legend = None
@@ -114,6 +120,8 @@ module Graph =
             Width = canvasSize
             Height = canvasSize
             Layout = SubplotLayout.Single
+            PanelTitles = Map.empty
+            SharedAxes = Independent
         }
 
     let createWithSeries (rawSeries : Series) =
@@ -133,6 +141,8 @@ module Graph =
                     RightAxis = None
                     Theme = Theme.empty
                     Title = None
+                    AccessibleTitle = None
+                    Description = None
                     TitleStyle = TitleStyle.defaults
                     Annotations = []
                     Legend = None
@@ -141,6 +151,8 @@ module Graph =
                     Width = canvasSize
                     Height = canvasSize
                     Layout = SubplotLayout.Single
+                    PanelTitles = Map.empty
+                    SharedAxes = Independent
                 }
             | Some calendar ->
                 let width, height = CalendarLayout.preferredSize calendar.WeekCount
@@ -170,6 +182,8 @@ module Graph =
                     RightAxis = None
                     Theme = Theme.empty
                     Title = None
+                    AccessibleTitle = None
+                    Description = None
                     TitleStyle = TitleStyle.defaults
                     Annotations = []
                     Legend = None
@@ -178,11 +192,13 @@ module Graph =
                     Width = width
                     Height = height
                     Layout = SubplotLayout.Single
+                    PanelTitles = Map.empty
+                    SharedAxes = Independent
                 }
         | _ ->
         let policy =
             match series.Kind with
-            | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar
+            | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar | HorizontalStackedBar | HorizontalNormalizedStackedBar
             | Area | StackedArea | NormalizedStackedArea -> IncludeZero
             | Heatmap _ | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> Tight
             | _ -> Padded 0.1
@@ -202,6 +218,8 @@ module Graph =
             RightAxis = None
             Theme = Theme.empty
             Title = None
+            AccessibleTitle = None
+            Description = None
             TitleStyle = TitleStyle.defaults
             Annotations = []
             Legend = None
@@ -210,6 +228,8 @@ module Graph =
             Width = canvasSize
             Height = canvasSize
             Layout = SubplotLayout.Single
+            PanelTitles = Map.empty
+            SharedAxes = Independent
         }
 
     // ── Bounds helpers ──────────────────────────────────────────────────────────
@@ -248,8 +268,34 @@ module Graph =
             |> List.concat
         if edges.IsEmpty then None else Some (List.min edges, List.max edges)
 
+    /// Lowest and highest X edge of all horizontal stacked series once stacked, or None when there are none.
+    let internal stackedDomain (series : Series list) =
+        let horizontalLayers = series |> List.filter (fun s -> s.Kind = HorizontalStackedBar)
+        let horizontalEdges =
+            horizontalLayers
+            |> List.collect (fun s -> s.Points |> List.map snd)
+            |> List.distinct
+            |> List.collect (fun y ->
+                let values =
+                    horizontalLayers
+                    |> List.map (fun s ->
+                        s.Points
+                        |> List.tryFind (fun (_, py) -> abs (py - y) < epsilon)
+                        |> Option.map fst
+                        |> Option.defaultValue 0.0)
+                [ values |> List.sumBy (min 0.0); values |> List.sumBy (max 0.0) ])
+        let normalizedEdges =
+            if series |> List.exists (fun s -> s.Kind = HorizontalNormalizedStackedBar) then [ 0.0; 100.0 ]
+            else []
+        let edges = horizontalEdges @ normalizedEdges
+        if edges.IsEmpty then None else Some (List.min edges, List.max edges)
+
     let private recalcBounds graph =
         let domain, _ = pointBounds graph.Series
+        let adjustedDomain =
+            match stackedDomain graph.Series with
+            | Some (lowest, highest) -> min lowest (fst domain), max highest (snd domain)
+            | None -> domain
         let leftSeries = graph.Series |> List.filter (fun s -> s.YAxis = YLeft)
         let effectiveLeft = if leftSeries.IsEmpty then graph.Series else leftSeries
         let _, leftRange = pointBounds effectiveLeft
@@ -270,7 +316,7 @@ module Graph =
                     let lo, hi = newDomain
                     if lo > 0.0 && hi > 0.0 then Scale.log (lo, hi) pixelRange logBase
                     else scale
-        let newXScale = rescale graph.XAxis graph.XScale domain
+        let newXScale = rescale graph.XAxis graph.XScale adjustedDomain
         let newYScale = rescale graph.YAxis graph.YScale adjustedRange
         let defaultXAxis, defaultYAxis = defaultAxes newXScale newYScale
         let anyKept = [ graph.XAxis; graph.YAxis ] |> List.choose id |> List.exists isKept
@@ -373,11 +419,26 @@ module Graph =
     let withTheme theme graph = { graph with Theme = theme }
     let withDefaultTheme theme graph = { graph with Theme = theme }
     let withTitle title (graph : Graph) = { graph with Title = Some title }
+    let withAccessibleTitle (title : string) (graph : Graph) = { graph with AccessibleTitle = Option.ofObj title }
+    let withDescription (description : string) (graph : Graph) = { graph with Description = Option.ofObj description }
     let withTitleStyle style (graph : Graph) = { graph with TitleStyle = style }
     let addAnnotation annotation (graph : Graph) = { graph with Annotations = graph.Annotations @ [ annotation ] }
     let withLegend legend (graph : Graph) = { graph with Legend = Some legend }
     let withLayoutSpacing spacing (graph : Graph) = { graph with LayoutSpacing = spacing }
     let withLayout (layout : SubplotLayout) (graph : Graph) = { graph with Layout = layout }
+
+    /// Sets the title displayed above a subplot panel at (row, col).
+    let withPanelTitle (row : int) (col : int) (title : string) (graph : Graph) =
+        { graph with PanelTitles = Map.add (row, col) title graph.PanelTitles }
+
+    /// Sets titles for multiple subplot panels at once.
+    let withPanelTitles (titles : ((int * int) * string) list) (graph : Graph) =
+        let merged = titles |> List.fold (fun acc (panel, title) -> Map.add panel title acc) graph.PanelTitles
+        { graph with PanelTitles = merged }
+
+    /// Controls whether subplot panels share X, Y, both, or independent scales.
+    let withSharedAxes (sharedAxes : SharedAxes) (graph : Graph) =
+        { graph with SharedAxes = sharedAxes }
 
     let withRightYRange range (graph : Graph) =
         let yScaleRight = Scale.linear range (graph.Height, 0.0)
@@ -495,6 +556,88 @@ module Graph =
           divergingBarStacking allSeries
           stackingFor NormalizedStackedBar true allSeries
           streamgraphStacking allSeries ]
+        |> List.concat
+        |> Map.ofList
+
+    let private alignedHorizontalLayers (grouped : (int * Series) list) =
+        match grouped with
+        | [] -> [], []
+        | (_, first) :: _ ->
+            let firstLength = first.Points.Length
+            let sameLength = grouped |> List.forall (fun (_, s) -> s.Points.Length = firstLength)
+            if sameLength then
+                first.Points |> List.map snd,
+                grouped |> List.map (fun (_, s) -> s.Points |> List.map fst)
+            else
+                let yValues =
+                    grouped
+                    |> List.collect (fun (_, s) -> s.Points |> List.map snd)
+                    |> List.distinct
+                    |> List.sort
+                let rawX =
+                    grouped
+                    |> List.map (fun (_, s) ->
+                        yValues
+                        |> List.map (fun y ->
+                            s.Points
+                            |> List.tryFind (fun (_, py) -> abs (py - y) < epsilon)
+                            |> Option.map fst
+                            |> Option.defaultValue 0.0))
+                yValues, rawX
+
+    /// Horizontal bars stack outward from zero in both directions (negative left, positive right).
+    let private divergingHorizontalBarStacking (allSeries : Series list) =
+        let grouped =
+            allSeries
+            |> List.mapi (fun i s -> i, s)
+            |> List.filter (fun (_, s) -> s.Kind = HorizontalStackedBar)
+        let yValues, rawX = alignedHorizontalLayers grouped
+        match grouped with
+        | [] -> []
+        | _ when yValues.IsEmpty -> []
+        | _ ->
+            let start = List.replicate yValues.Length (0.0, 0.0)
+            List.zip grouped rawX
+            |> List.mapFold (fun edges ((seriesIndex, _), xs) ->
+                let segments =
+                    List.map2 (fun (negativeEdge, positiveEdge) x ->
+                        if x < 0.0 then negativeEdge, negativeEdge + x else positiveEdge, positiveEdge + x) edges xs
+                let updatedEdges =
+                    List.map2 (fun (negativeEdge, positiveEdge) x ->
+                        negativeEdge + min 0.0 x, positiveEdge + max 0.0 x) edges xs
+                let baselines, ends = List.unzip segments
+                (seriesIndex, (yValues, baselines, ends)), updatedEdges) start
+            |> fst
+
+    let private horizontalNormalizedBarStacking (allSeries : Series list) =
+        let grouped =
+            allSeries
+            |> List.mapi (fun i s -> i, s)
+            |> List.filter (fun (_, s) -> s.Kind = HorizontalNormalizedStackedBar)
+        let yValues, rawX = alignedHorizontalLayers grouped
+        match grouped with
+        | [] -> []
+        | _ when yValues.IsEmpty -> []
+        | _ ->
+            let n = yValues.Length
+            let positiveX = rawX |> List.map (List.map (max 0.0))
+            let totals =
+                [ 0 .. n - 1 ]
+                |> List.map (fun k -> positiveX |> List.sumBy (fun xs -> List.item k xs))
+            let scaledX =
+                positiveX |> List.map (fun xs ->
+                    xs |> List.mapi (fun k x ->
+                        if totals.[k] > 0.0 then x / totals.[k] * 100.0 else 0.0))
+            let cumSums =
+                scaledX
+                |> List.scan (fun acc xs -> List.map2 (+) acc xs) (List.replicate n 0.0)
+            List.zip grouped (List.pairwise cumSums)
+            |> List.map (fun ((seriesIdx, _), (baselines, ends)) ->
+                seriesIdx, (yValues, baselines, ends))
+
+    let private computeHorizontalStacking (allSeries : Series list) =
+        [ divergingHorizontalBarStacking allSeries
+          horizontalNormalizedBarStacking allSeries ]
         |> List.concat
         |> Map.ofList
 
@@ -617,6 +760,50 @@ module Graph =
         | Bubble _ -> Some (radiusOr 0.04)
         | _ -> Some halfStroke
 
+    let private formatValueLabel (format : float -> string) (value : float) =
+        let formatted = format value
+        if isNull formatted then "" else formatted
+
+    let private contrastingTextColor (fill : Color) (fallback : Color) =
+        let dark = Color.ofName Black
+        let light = Color.ofName White
+        let pickFromRgb r g b =
+            if 0.299 * r + 0.587 * g + 0.114 * b > 150.0 then dark else light
+        match fill with
+        | Color.Values(r, g, b) -> pickFromRgb (float r) (float g) (float b)
+        | Color.Hex hex ->
+            let r = float ((hex >>> 16) &&& 0xFF)
+            let g = float ((hex >>> 8) &&& 0xFF)
+            let b = float (hex &&& 0xFF)
+            pickFromRgb r g b
+        | Color.SmallHex sh ->
+            let r = float (((int sh >>> 8) &&& 0xF) * 17)
+            let g = float (((int sh >>> 4) &&& 0xF) * 17)
+            let b = float ((int sh &&& 0xF) * 17)
+            pickFromRgb r g b
+        | Color.Percents(r, g, b) -> pickFromRgb (r * 2.55) (g * 2.55) (b * 2.55)
+        | Color.Name name ->
+            match name with
+            | White | Snow | Ivory | Yellow | LightYellow | LemonChiffon | Gold
+            | Cyan | Aqua | Lime | Chartreuse | LightGray | LightGrey | Silver
+            | Gainsboro | Beige | Wheat | LightBlue | LightGreen | LightPink
+            | LightCyan | PaleGreen | PaleTurquoise | PaleGoldenRod | Khaki
+            | Lavender | MintCream | HoneyDew | AliceBlue | Azure | GhostWhite
+            | WhiteSmoke | FloralWhite | Linen | OldLace | SeaShell | CornSilk
+            | PapayaWhip | BlanchedAlmond | Bisque | Moccasin | NavajoWhite
+            | PeachPuff | MistyRose | LavenderBlush | Thistle | Pink | PowderBlue
+            | SkyBlue | LightSkyBlue | Aquamarine | SpringGreen | MediumSpringGreen
+            | GreenYellow | LawnGreen | YellowGreen | Turquoise -> dark
+            | _ -> light
+        | _ -> fallback
+
+    let private centeredValueLabel (cx : float) (cy : float) (fontSize : float) (color : Color) (text : string) =
+        Text.create (Point.ofFloats (cx, cy)) text
+        |> Text.withFontSize fontSize
+        |> Text.withAnchor Middle
+        |> Text.withBaseline CentralBaseline
+        |> Element.createWithStyle (Style.empty |> Style.withFill color)
+
     /// Draws every series, passing each one's elements through clip with the margin to allow.
     let internal drawSeriesWith (clip : float -> Element list -> Element list) graph =
         let clipSeries series elements =
@@ -624,6 +811,7 @@ module Graph =
             | Some margin -> clip margin elements
             | None -> elements
         let stackingMap = computeStacking graph.Series
+        let horizontalStackingMap = computeHorizontalStacking graph.Series
         let barLayouts = computeBarLayouts graph.Series
         let seriesToElements i (series : Series) =
             if series.Visible then
@@ -805,13 +993,38 @@ module Graph =
                     let fillStyle = Style.createWithPen seriesPen |> Style.withFillPen seriesPen
                     let baseline = scaleBaseline yScale
                     series.Points
-                    |> List.map (fun (binLeft, count) ->
+                    |> List.collect (fun (binLeft, count) ->
                         let svgX1, svgY1 = toCoord (binLeft, count)
                         let svgX2, svgY2 = toCoord (binLeft + binWidth, baseline)
-                        Rect.create
-                            (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
-                            (Area.ofFloats (abs (svgX2 - svgX1), abs (svgY2 - svgY1)))
-                        |> Element.createWithStyle fillStyle)
+                        let rectLeft = min svgX1 svgX2
+                        let rectTop = min svgY1 svgY2
+                        let rectW = abs (svgX2 - svgX1)
+                        let rectH = abs (svgY2 - svgY1)
+                        let rectEl =
+                            Rect.create
+                                (Point.ofFloats (rectLeft, rectTop))
+                                (Area.ofFloats (rectW, rectH))
+                            |> Element.createWithStyle fillStyle
+                        let labelEls =
+                            match series.ValueLabels with
+                            | Some format when count > 0.0 ->
+                                let text = formatValueLabel format count
+                                if text = "" then []
+                                else
+                                    let fontSize = min (canvasSize * 0.011) (max (canvasSize * 0.008) (rectW * 0.45))
+                                    let gap = canvasSize * 0.005
+                                    let cx = rectLeft + rectW / 2.0
+                                    if rectTop - gap - fontSize >= 0.0 then
+                                        [ Text.create (Point.ofFloats (cx, rectTop - gap)) text
+                                          |> Text.withFontSize fontSize
+                                          |> Text.withAnchor Middle
+                                          |> Text.withBaseline AlphabeticBaseline
+                                          |> Element.createWithStyle (Style.empty |> Style.withFillPen graph.Theme.AxisPen) ]
+                                    elif rectH >= fontSize * 1.4 then
+                                        [ centeredValueLabel cx (rectTop + fontSize * 0.9) fontSize (contrastingTextColor seriesPen.Color graph.Theme.AxisPen.Color) text ]
+                                    else []
+                            | _ -> []
+                        rectEl :: labelEls)
                 | SeriesKind.Box ->
                     match series.Points with
                     | [ (xPos, yMin); (_, q1); (_, median); (_, q3); (_, yMax) ] ->
@@ -909,13 +1122,50 @@ module Graph =
                         let xOffset = (float groupIdx - float (groupCount - 1) / 2.0) * barWidth
                         let baseline = scaleBaseline yScale
                         series.Points
-                        |> List.map (fun (catX, value) ->
+                        |> List.collect (fun (catX, value) ->
                             let svgX1, svgY1 = toCoord (catX + xOffset - barWidth / 2.0, value)
                             let svgX2, svgY2 = toCoord (catX + xOffset + barWidth / 2.0, baseline)
-                            Rect.create
-                                (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
-                                (Area.ofFloats (abs (svgX2 - svgX1), abs (svgY2 - svgY1)))
-                            |> Element.createWithStyle fillStyle)
+                            let rectLeft = min svgX1 svgX2
+                            let rectTop = min svgY1 svgY2
+                            let rectW = abs (svgX2 - svgX1)
+                            let rectH = abs (svgY2 - svgY1)
+                            let rectEl =
+                                Rect.create
+                                    (Point.ofFloats (rectLeft, rectTop))
+                                    (Area.ofFloats (rectW, rectH))
+                                |> Element.createWithStyle fillStyle
+                            let labelEls =
+                                match series.ValueLabels with
+                                | Some format ->
+                                    let text = formatValueLabel format value
+                                    if text = "" then []
+                                    else
+                                        let fontSize = min (canvasSize * 0.011) (max (canvasSize * 0.008) (rectW * 0.45))
+                                        let gap = canvasSize * 0.005
+                                        let cx = rectLeft + rectW / 2.0
+                                        if value >= baseline then
+                                            if rectTop - gap - fontSize >= 0.0 then
+                                                [ Text.create (Point.ofFloats (cx, rectTop - gap)) text
+                                                  |> Text.withFontSize fontSize
+                                                  |> Text.withAnchor Middle
+                                                  |> Text.withBaseline AlphabeticBaseline
+                                                  |> Element.createWithStyle (Style.empty |> Style.withFillPen graph.Theme.AxisPen) ]
+                                            elif rectH >= fontSize * 1.4 then
+                                                [ centeredValueLabel cx (rectTop + fontSize * 0.9) fontSize (contrastingTextColor seriesPen.Color graph.Theme.AxisPen.Color) text ]
+                                            else []
+                                        else
+                                            let rectBottom = rectTop + rectH
+                                            if rectBottom + gap + fontSize <= height then
+                                                [ Text.create (Point.ofFloats (cx, rectBottom + gap)) text
+                                                  |> Text.withFontSize fontSize
+                                                  |> Text.withAnchor Middle
+                                                  |> Text.withBaseline HangingBaseline
+                                                  |> Element.createWithStyle (Style.empty |> Style.withFillPen graph.Theme.AxisPen) ]
+                                            elif rectH >= fontSize * 1.4 then
+                                                [ centeredValueLabel cx (rectBottom - fontSize * 0.9) fontSize (contrastingTextColor seriesPen.Color graph.Theme.AxisPen.Color) text ]
+                                            else []
+                                | None -> []
+                            rectEl :: labelEls)
                 | SeriesKind.HorizontalBar ->
                     match Map.tryFind i barLayouts with
                     | None -> []
@@ -926,13 +1176,59 @@ module Graph =
                         let yOffset = (float groupIdx - float (groupCount - 1) / 2.0) * barHeight
                         let baseline = scaleBaseline graph.XScale
                         series.Points
-                        |> List.map (fun (value, catY) ->
+                        |> List.collect (fun (value, catY) ->
                             let svgX1, svgY1 = toCoord (baseline, catY + yOffset + barHeight / 2.0)
                             let svgX2, svgY2 = toCoord (value, catY + yOffset - barHeight / 2.0)
-                            Rect.create
-                                (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
-                                (Area.ofFloats (abs (svgX2 - svgX1), abs (svgY2 - svgY1)))
-                            |> Element.createWithStyle fillStyle)
+                            let rectLeft = min svgX1 svgX2
+                            let rectRight = max svgX1 svgX2
+                            let rectTop = min svgY1 svgY2
+                            let rectW = abs (svgX2 - svgX1)
+                            let rectH = abs (svgY2 - svgY1)
+                            let rectEl =
+                                Rect.create
+                                    (Point.ofFloats (rectLeft, rectTop))
+                                    (Area.ofFloats (rectW, rectH))
+                                |> Element.createWithStyle fillStyle
+                            let labelEls =
+                                match series.ValueLabels with
+                                | Some format ->
+                                    let text = formatValueLabel format value
+                                    if text = "" then []
+                                    else
+                                        let fontSize = min (canvasSize * 0.011) (max (canvasSize * 0.008) (rectH * 0.55))
+                                        let gap = canvasSize * 0.006
+                                        let textWidth = estimatedTextWidth fontSize text
+                                        let cy = rectTop + rectH / 2.0
+                                        if value >= baseline then
+                                            if rectRight + gap + textWidth <= width then
+                                                [ Text.create (Point.ofFloats (rectRight + gap, cy)) text
+                                                  |> Text.withFontSize fontSize
+                                                  |> Text.withAnchor Start
+                                                  |> Text.withBaseline CentralBaseline
+                                                  |> Element.createWithStyle (Style.empty |> Style.withFillPen graph.Theme.AxisPen) ]
+                                            elif rectW >= textWidth + 2.0 * gap then
+                                                [ Text.create (Point.ofFloats (rectRight - gap, cy)) text
+                                                  |> Text.withFontSize fontSize
+                                                  |> Text.withAnchor End
+                                                  |> Text.withBaseline CentralBaseline
+                                                  |> Element.createWithStyle (Style.empty |> Style.withFill (contrastingTextColor seriesPen.Color graph.Theme.AxisPen.Color)) ]
+                                            else []
+                                        else
+                                            if rectLeft - gap - textWidth >= 0.0 then
+                                                [ Text.create (Point.ofFloats (rectLeft - gap, cy)) text
+                                                  |> Text.withFontSize fontSize
+                                                  |> Text.withAnchor End
+                                                  |> Text.withBaseline CentralBaseline
+                                                  |> Element.createWithStyle (Style.empty |> Style.withFillPen graph.Theme.AxisPen) ]
+                                            elif rectW >= textWidth + 2.0 * gap then
+                                                [ Text.create (Point.ofFloats (rectLeft + gap, cy)) text
+                                                  |> Text.withFontSize fontSize
+                                                  |> Text.withAnchor Start
+                                                  |> Text.withBaseline CentralBaseline
+                                                  |> Element.createWithStyle (Style.empty |> Style.withFill (contrastingTextColor seriesPen.Color graph.Theme.AxisPen.Color)) ]
+                                            else []
+                                | None -> []
+                            rectEl :: labelEls)
                 | SeriesKind.Lollipop ->
                     let stemWidth = series.StrokeWidth |> Option.defaultValue (canvasSize * 0.0015)
                     let dotRadius = series.PointRadius |> Option.defaultValue (canvasSize * 0.006)
@@ -992,14 +1288,33 @@ module Graph =
                         let cellWidth = minSpacing xs
                         let cellHeight = minSpacing ys
                         List.zip pairedPoints pairedValues
-                        |> List.map (fun ((col, row), value) ->
+                        |> List.collect (fun ((col, row), value) ->
                             let svgX1, svgY1 = toCoord (col - cellWidth / 2.0, row + cellHeight / 2.0)
                             let svgX2, svgY2 = toCoord (col + cellWidth / 2.0, row - cellHeight / 2.0)
                             let color = colorScale value
-                            Rect.create
-                                (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
-                                (Area.ofFloats (abs (svgX2 - svgX1) + 1.0, abs (svgY2 - svgY1) + 1.0))
-                            |> Element.createWithStyle (Style.empty |> Style.withFill color |> Style.withFillOpacity series.Opacity))
+                            let rectLeft = min svgX1 svgX2
+                            let rectTop = min svgY1 svgY2
+                            let rectW = abs (svgX2 - svgX1)
+                            let rectH = abs (svgY2 - svgY1)
+                            let rectEl =
+                                Rect.create
+                                    (Point.ofFloats (rectLeft, rectTop))
+                                    (Area.ofFloats (rectW + 1.0, rectH + 1.0))
+                                |> Element.createWithStyle (Style.empty |> Style.withFill color |> Style.withFillOpacity series.Opacity)
+                            let labelEls =
+                                match series.ValueLabels with
+                                | Some format ->
+                                    let text = formatValueLabel format value
+                                    if text = "" then []
+                                    else
+                                        let maxFontByH = rectH * 0.45
+                                        let maxFontByW = rectW * 0.80 / (float text.Length * 0.6)
+                                        let fontSize = min (canvasSize * 0.012) (min maxFontByH maxFontByW)
+                                        if fontSize >= canvasSize * 0.006 then
+                                            [ centeredValueLabel (rectLeft + rectW / 2.0) (rectTop + rectH / 2.0) fontSize (contrastingTextColor color graph.Theme.AxisPen.Color) text ]
+                                        else []
+                                | None -> []
+                            rectEl :: labelEls)
                 | CalendarHeatmap entries ->
                     match CalendarLayout.span entries with
                     | None -> []
@@ -1171,13 +1486,63 @@ module Graph =
                         let fillStyle = Style.createWithPen seriesPen |> Style.withFillPen seriesPen |> Style.withFillOpacity series.Opacity
                         let barHalfWidth = inferMinSpacing xValues * 0.4
                         List.zip3 xValues baselines tops
-                        |> List.map (fun (x, baseline, top) ->
+                        |> List.collect (fun (x, baseline, top) ->
                             let svgX1, svgY1 = toCoord (x - barHalfWidth, top)
                             let svgX2, svgY2 = toCoord (x + barHalfWidth, baseline)
-                            Rect.create
-                                (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
-                                (Area.ofFloats (abs (svgX2 - svgX1), max 1.0 (abs (svgY2 - svgY1))))
-                            |> Element.createWithStyle fillStyle)
+                            let rectLeft = min svgX1 svgX2
+                            let rectTop = min svgY1 svgY2
+                            let rectW = abs (svgX2 - svgX1)
+                            let rectH = abs (svgY2 - svgY1)
+                            let rectEl =
+                                Rect.create
+                                    (Point.ofFloats (rectLeft, rectTop))
+                                    (Area.ofFloats (rectW, max 1.0 rectH))
+                                |> Element.createWithStyle fillStyle
+                            let labelEls =
+                                match series.ValueLabels with
+                                | Some format ->
+                                    let segmentValue = top - baseline
+                                    if abs segmentValue <= epsilon then []
+                                    else
+                                        let text = formatValueLabel format segmentValue
+                                        let fontSize = min (canvasSize * 0.011) (rectH * 0.65)
+                                        if text <> "" && rectH >= canvasSize * 0.014 && estimatedTextWidth fontSize text + 4.0 <= rectW then
+                                            [ centeredValueLabel (rectLeft + rectW / 2.0) (rectTop + rectH / 2.0) fontSize (contrastingTextColor seriesPen.Color (Color.ofName White)) text ]
+                                        else []
+                                | None -> []
+                            rectEl :: labelEls)
+                | HorizontalStackedBar | HorizontalNormalizedStackedBar ->
+                    match Map.tryFind i horizontalStackingMap with
+                    | None -> []
+                    | Some (yValues, baselines, ends) ->
+                        let fillStyle = Style.createWithPen seriesPen |> Style.withFillPen seriesPen |> Style.withFillOpacity series.Opacity
+                        let barHalfHeight = inferMinSpacing yValues * 0.4
+                        List.zip3 yValues baselines ends
+                        |> List.collect (fun (y, baseline, finish) ->
+                            let svgX1, svgY1 = toCoord (baseline, y - barHalfHeight)
+                            let svgX2, svgY2 = toCoord (finish, y + barHalfHeight)
+                            let rectLeft = min svgX1 svgX2
+                            let rectTop = min svgY1 svgY2
+                            let rectW = abs (svgX2 - svgX1)
+                            let rectH = abs (svgY2 - svgY1)
+                            let rectEl =
+                                Rect.create
+                                    (Point.ofFloats (rectLeft, rectTop))
+                                    (Area.ofFloats (max 1.0 rectW, rectH))
+                                |> Element.createWithStyle fillStyle
+                            let labelEls =
+                                match series.ValueLabels with
+                                | Some format ->
+                                    let segmentValue = finish - baseline
+                                    if abs segmentValue <= epsilon then []
+                                    else
+                                        let text = formatValueLabel format segmentValue
+                                        let fontSize = min (canvasSize * 0.011) (rectH * 0.65)
+                                        if text <> "" && rectH >= canvasSize * 0.014 && estimatedTextWidth fontSize text + 4.0 <= rectW then
+                                            [ centeredValueLabel (rectLeft + rectW / 2.0) (rectTop + rectH / 2.0) fontSize (contrastingTextColor seriesPen.Color (Color.ofName White)) text ]
+                                        else []
+                                | None -> []
+                            rectEl :: labelEls)
                 | ParallelSets(dimensions, rawFlows) ->
                     let numDims = dimensions.Length
                     let flows = rawFlows |> List.filter (fun f -> Double.IsFinite f.Weight && f.Weight > 0.0)

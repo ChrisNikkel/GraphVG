@@ -343,6 +343,18 @@ let examples =
             Render = fun () -> GraphVG.toSvg StackedBarCharts.energyMixGraph
         }
         {
+            FileName = "stacked-bar-horizontal.html"
+            Title = "Horizontal Stacked Bar"
+            Description = "Fictional regional support tickets broken down by Email, Chat, and Phone with direct value labels inside each segment."
+            Render = fun () -> GraphVG.toSvg StackedBarCharts.horizontalChannelGraph
+        }
+        {
+            FileName = "stacked-bar-diverging.html"
+            Title = "Diverging Stacked Bar (Survey)"
+            Description = "Fictional team survey sentiment centered at zero — negative responses stack left and positive responses stack right with percentage value labels."
+            Render = fun () -> GraphVG.toSvg StackedBarCharts.divergingSurveyGraph
+        }
+        {
             FileName = "strip-plot-reaction.html"
             Title = "Strip Plot"
             Description = "Fictional reaction-time measurements across three conditions — individual points jittered horizontally to reveal distribution shape without overlap."
@@ -371,6 +383,12 @@ let examples =
             Title = "Subplots — Logarithmic Y Scale"
             Description = "Fictional cache and storage latency curves in a 1×2 grid — each panel fits its own positive domain on a base-10 logarithmic Y axis."
             Render = fun () -> GraphVG.toSvg SubplotCharts.logScaleSubplotsGraph
+        }
+        {
+            FileName = "subplots-titled-shared.html"
+            Title = "Subplots — Titled & Shared Axes"
+            Description = "Fictional quarterly orders across two channels in a 1×2 grid with per-panel titles, shared Y axis, X category labels, and direct bar value labels."
+            Render = fun () -> GraphVG.toSvg SubplotCharts.titledSharedCategorySubplotsGraph
         }
         {
             FileName = "slope-satisfaction.html"

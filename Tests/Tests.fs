@@ -3999,3 +3999,401 @@ module SecurityHardeningTests =
         |> Graph.createWithSeries
         |> GraphVG.toSvg
         |> assertValidFiniteSvg
+
+module ValueLabelTests =
+
+    open System.Text.RegularExpressions
+    open System.Xml.Linq
+    open FsCheck
+
+    let private textContents (svg : string) =
+        Regex.Matches(svg, "<text[^>]*>([^<]*)</text>")
+        |> Seq.map (fun m -> m.Groups.[1].Value)
+        |> List.ofSeq
+
+    [<Fact>]
+    let ``bar series has no value labels by default and shows them with withValueLabels`` () =
+        let raw = Series.bar [ 1.0, 25.0; 2.0, 40.0; 3.0, -15.0 ]
+        let withoutSvg = Graph.createWithSeries raw |> GraphVG.toSvg
+        let withSvg = raw |> Series.withValueLabels |> Graph.createWithSeries |> GraphVG.toSvg
+        XDocument.Parse withSvg |> ignore
+        let labels = textContents withSvg
+        Assert.Contains("25", labels)
+        Assert.Contains("40", labels)
+        Assert.Contains("-15", labels)
+        Assert.True((textContents withSvg).Length >= (textContents withoutSvg).Length + 3)
+
+    [<Fact>]
+    let ``withValueLabelFormat applies custom formatter and escapes XML`` () =
+        let svg =
+            Series.bar [ 1.0, 12.0; 2.0, 34.0 ]
+            |> Series.withValueLabelFormat (fun v -> sprintf "$%.0f <M & B>" v)
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        Assert.Contains("$12 &lt;M &amp; B&gt;", svg)
+        Assert.Contains("$34 &lt;M &amp; B&gt;", svg)
+
+    [<Fact>]
+    let ``horizontal bar, histogram, stacked bar, normalized stacked bar, and heatmap support value labels`` () =
+        let hbarSvg =
+            Series.byRow [ 15.0; -8.0; 30.0 ]
+            |> Series.horizontalBar
+            |> Series.withValueLabels
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        Assert.Contains("15", textContents hbarSvg)
+        Assert.Contains("-8", textContents hbarSvg)
+        Assert.Contains("30", textContents hbarSvg)
+
+        let histSvg =
+            Series.histogramWithBins 2 [ 1.0; 2.0; 3.0; 9.0 ]
+            |> Series.withValueLabels
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        Assert.Contains("3", textContents histSvg)
+        Assert.Contains("1", textContents histSvg)
+
+        let sb1 = Series.stackedBar [ 1.0, 40.0; 2.0, 60.0 ] |> Series.withValueLabels
+        let sb2 = Series.stackedBar [ 1.0, 50.0; 2.0, 30.0 ] |> Series.withValueLabels
+        let sbSvg = Graph.createWithSeries sb1 |> Graph.addSeries sb2 |> GraphVG.toSvg
+        let sbLabels = textContents sbSvg
+        for expected in [ "40"; "60"; "50"; "30" ] do
+            Assert.Contains(expected, sbLabels)
+
+        let nsb1 = Series.normalizedStackedBar [ 1.0, 25.0; 2.0, 50.0 ] |> Series.withValueLabels
+        let nsb2 = Series.normalizedStackedBar [ 1.0, 75.0; 2.0, 50.0 ] |> Series.withValueLabels
+        let nsbSvg = Graph.createWithSeries nsb1 |> Graph.addSeries nsb2 |> GraphVG.toSvg
+        let nsbLabels = textContents nsbSvg
+        Assert.Contains("25%", nsbLabels)
+        Assert.Contains("75%", nsbLabels)
+        Assert.Contains("50%", nsbLabels)
+
+        let heatSvg =
+            Series.heatmap [ 0.0, 0.0, 0.0; 1.0, 0.0, 100.0; 0.0, 1.0, 50.0; 1.0, 1.0, 80.0 ]
+            |> Series.withValueLabels
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        XDocument.Parse heatSvg |> ignore
+        let heatLabels = textContents heatSvg
+        for expected in [ "0"; "50"; "80"; "100" ] do
+            Assert.Contains(expected, heatLabels)
+        // Low (white) cell gets black text; high (steelblue) cell gets white text
+        Assert.Contains("fill=\"black\"", heatSvg)
+        Assert.Contains("fill=\"white\"", heatSvg)
+
+    [<Fact>]
+    let ``null value label formatter does not crash`` () =
+        let svg =
+            Series.bar [ 1.0, 10.0; 2.0, 20.0 ]
+            |> Series.withValueLabelFormat (fun _ -> null)
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+
+    [<Property>]
+    let ``bar series with value labels emits one rect and one text element per bar`` (values : NonEmptyArray<PositiveInt>) =
+        let limited = values.Get |> Array.truncate 10 |> Array.map (fun v -> float v.Get) |> Array.toList
+        let series = Series.byCategory limited |> Series.bar |> Series.withValueLabels
+        let graph = Graph.createWithSeries series
+        let elements = Graph.drawSeries graph
+        elements.Length = limited.Length * 2
+
+module SubplotEnhancementTests =
+
+    open System
+    open System.Text.RegularExpressions
+    open System.Xml.Linq
+
+    let private textElements (svg : string) =
+        Regex.Matches(svg, "<text[^>]*>([^<]*)</text>")
+        |> Seq.map (fun m ->
+            let tag = m.Value
+            let attr name =
+                let rm = Regex.Match(tag, name + "=\"([^\"]+)\"")
+                if rm.Success then float rm.Groups.[1].Value else nan
+            m.Groups.[1].Value, attr "x", attr "y")
+        |> List.ofSeq
+
+    let private polylinePoints (svg : string) =
+        Regex.Matches(svg, "<polyline[^>]*points=\"([^\"]*)\"")
+        |> Seq.map (fun m ->
+            m.Groups.[1].Value.Split([| ' '; ',' |], StringSplitOptions.RemoveEmptyEntries)
+            |> Array.map float
+            |> Array.chunkBySize 2
+            |> Array.map (fun pair -> pair.[0], pair.[1])
+            |> List.ofArray)
+        |> List.ofSeq
+
+    [<Fact>]
+    let ``subplot panel titles render in each panel`` () =
+        let s0 = Series.line [ 1.0, 10.0; 2.0, 20.0 ] |> Series.withPanel 0 0
+        let s1 = Series.line [ 1.0, 5.0; 2.0, 15.0 ] |> Series.withPanel 0 1
+        let svg =
+            Graph.create [ s0; s1 ] (1.0, 2.0) (0.0, 20.0)
+            |> Graph.withLayout (Grid(1, 2))
+            |> Graph.withPanelTitles [ (0, 0), "Left Panel"; (0, 1), "Right Panel" ]
+            |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        let texts = textElements svg
+        let _, leftX, _ = texts |> List.find (fun (body, _, _) -> body = "Left Panel")
+        let _, rightX, _ = texts |> List.find (fun (body, _, _) -> body = "Right Panel")
+        Assert.True(leftX < 500.0, sprintf "Expected left panel title x < 500, got %f" leftX)
+        Assert.True(rightX > 500.0, sprintf "Expected right panel title x > 500, got %f" rightX)
+
+    [<Fact>]
+    let ``subplot withSharedAxes ShareY aligns equal Y values across panels`` () =
+        let small = Series.line [ 1.0, 10.0; 2.0, 10.0 ] |> Series.withPanel 0 0
+        let large = Series.line [ 1.0, 10.0; 2.0, 100.0 ] |> Series.withPanel 0 1
+        let sharedSvg =
+            Graph.create [ small; large ] (1.0, 2.0) (0.0, 100.0)
+            |> Graph.withLayout (Grid(1, 2))
+            |> Graph.withSharedAxes ShareY
+            |> GraphVG.toSvg
+        let sharedLines = polylinePoints sharedSvg
+        Assert.Equal(2, sharedLines.Length)
+        let ySmall = snd sharedLines.[0].[0]
+        let yLarge = snd sharedLines.[1].[0]
+        Assert.InRange(ySmall, yLarge - 0.1, yLarge + 0.1)
+
+    [<Fact>]
+    let ``subplot withSharedAxes ShareX and ShareBoth share domains across panels`` () =
+        let left = Series.line [ 0.0, 5.0; 10.0, 10.0 ] |> Series.withPanel 0 0
+        let right = Series.line [ 5.0, 20.0; 10.0, 40.0 ] |> Series.withPanel 0 1
+        let sharedSvg =
+            Graph.create [ left; right ] (0.0, 10.0) (0.0, 40.0)
+            |> Graph.withLayout (Grid(1, 2))
+            |> Graph.withSharedAxes ShareBoth
+            |> GraphVG.toSvg
+        let lines = polylinePoints sharedSvg
+        Assert.Equal(2, lines.Length)
+        // With shared X [0..10], x=5 in right panel should start near the midpoint of right panel's plot width
+        let leftSpan = fst lines.[0].[1] - fst lines.[0].[0]
+        let rightSpan = fst lines.[1].[1] - fst lines.[1].[0]
+        Assert.InRange(rightSpan, leftSpan * 0.45, leftSpan * 0.55)
+
+    [<Fact>]
+    let ``subplot honors X categories, Y categories, and X dates in panels`` () =
+        let p0 = Series.byCategory [ 10.0; 20.0; 30.0 ] |> Series.bar |> Series.withPanel 0 0
+        let p1 = Series.byCategory [ 15.0; 25.0; 35.0 ] |> Series.bar |> Series.withPanel 0 1
+        let xCatSvg =
+            Graph.create [ p0; p1 ] (0.5, 3.5) (0.0, 40.0)
+            |> Graph.withXCategories [ "Q1"; "Q2"; "Q3" ]
+            |> Graph.withLayout (Grid(1, 2))
+            |> GraphVG.toSvg
+        XDocument.Parse xCatSvg |> ignore
+        let xCatLabels = textElements xCatSvg |> List.map (fun (b, _, _) -> b)
+        Assert.Equal(2, xCatLabels |> List.filter ((=) "Q1") |> List.length)
+        Assert.Equal(2, xCatLabels |> List.filter ((=) "Q3") |> List.length)
+
+        let h0 = Series.byRow [ 10.0; 20.0 ] |> Series.horizontalBar |> Series.withPanel 0 0
+        let h1 = Series.byRow [ 15.0; 25.0 ] |> Series.horizontalBar |> Series.withPanel 0 1
+        let yCatSvg =
+            Graph.create [ h0; h1 ] (0.0, 30.0) (0.5, 2.5)
+            |> Graph.withYCategories [ "Alpha"; "Beta" ]
+            |> Graph.withLayout (Grid(1, 2))
+            |> GraphVG.toSvg
+        XDocument.Parse yCatSvg |> ignore
+        let yCatLabels = textElements yCatSvg |> List.map (fun (b, _, _) -> b)
+        Assert.Equal(2, yCatLabels |> List.filter ((=) "Alpha") |> List.length)
+        Assert.Equal(2, yCatLabels |> List.filter ((=) "Beta") |> List.length)
+
+        let d0 =
+            Series.byDate [ DateTime(2025, 1, 1), 10.0; DateTime(2025, 4, 1), 20.0; DateTime(2025, 7, 1), 15.0 ]
+            |> Series.line
+            |> Series.withPanel 0 0
+        let d1 =
+            Series.byDate [ DateTime(2025, 1, 1), 5.0; DateTime(2025, 4, 1), 12.0; DateTime(2025, 7, 1), 18.0 ]
+            |> Series.line
+            |> Series.withPanel 0 1
+        let dateSvg =
+            Graph.create [ d0; d1 ] (Axis.dateValue (DateTime(2025, 1, 1)), Axis.dateValue (DateTime(2025, 7, 1))) (0.0, 25.0)
+            |> Graph.withXDates
+            |> Graph.withLayout (Grid(1, 2))
+            |> GraphVG.toSvg
+        XDocument.Parse dateSvg |> ignore
+        let dateLabels = textElements dateSvg |> List.map (fun (b, _, _) -> b)
+        Assert.True(dateLabels |> List.exists (fun s -> s.Contains("2025")))
+
+    [<Property>]
+    let ``subplot ShareY maps identical Y values to identical pixel Y across panels`` (lowStep : FsCheck.PositiveInt) (highStep : FsCheck.PositiveInt) =
+        let yCommon = float (1 + lowStep.Get % 50)
+        let yHigher = yCommon + float (1 + highStep.Get % 200)
+        let p0 = Series.line [ 1.0, yCommon; 2.0, yCommon ] |> Series.withPanel 0 0
+        let p1 = Series.line [ 1.0, yCommon; 2.0, yHigher ] |> Series.withPanel 0 1
+        let svg =
+            Graph.create [ p0; p1 ] (1.0, 2.0) (0.0, yHigher)
+            |> Graph.withLayout (Grid(1, 2))
+            |> Graph.withSharedAxes ShareY
+            |> GraphVG.toSvg
+        let lines = polylinePoints svg
+        lines.Length = 2 && abs (snd lines.[0].[0] - snd lines.[1].[0]) < 0.1
+
+module AccessibilityTests =
+
+    open System.Xml.Linq
+
+    [<Fact>]
+    let ``Graph emits SVG title and desc with escaping and accessible title override`` () =
+        let baseGraph = Series.line [ 0.0, 1.0; 1.0, 2.0 ] |> Graph.createWithSeries
+        let withVisibleOnly = baseGraph |> Graph.withTitle "Sales <2025> & Forecast" |> GraphVG.toSvg
+        XDocument.Parse withVisibleOnly |> ignore
+        Assert.Contains("<title>Sales &lt;2025&gt; &amp; Forecast</title>", withVisibleOnly)
+        Assert.DoesNotContain("<desc>", withVisibleOnly)
+
+        let withOverride =
+            baseGraph
+            |> Graph.withTitle "Sales"
+            |> Graph.withAccessibleTitle "Accessible Sales Title"
+            |> Graph.withDescription "Sales rose from 1 to 2."
+            |> GraphVG.toSvg
+        XDocument.Parse withOverride |> ignore
+        Assert.Contains("<title>Accessible Sales Title</title>", withOverride)
+        Assert.Contains("<desc>Sales rose from 1 to 2.</desc>", withOverride)
+
+        let gridSvg =
+            baseGraph
+            |> Graph.withLayout (Grid(1, 2))
+            |> Graph.withAccessibleTitle "Grid Title"
+            |> Graph.withDescription "Grid Desc"
+            |> GraphVG.toSvg
+        XDocument.Parse gridSvg |> ignore
+        Assert.Contains("<title>Grid Title</title>", gridSvg)
+        Assert.Contains("<desc>Grid Desc</desc>", gridSvg)
+
+    [<Fact>]
+    let ``PieChart, RadarChart, and SlopeChart emit SVG title and desc`` () =
+        let pieSvg =
+            PieChart.create [ "A", 40.0; "B", 60.0 ]
+            |> PieChart.withAccessibleTitle "Pie A11y"
+            |> PieChart.withDescription "Pie Desc"
+            |> PieChart.toSvg
+        XDocument.Parse pieSvg |> ignore
+        Assert.Contains("<title>Pie A11y</title>", pieSvg)
+        Assert.Contains("<desc>Pie Desc</desc>", pieSvg)
+
+        let radarSvg =
+            RadarChart.create [ { Axes = [ "A"; "B"; "C" ]; Values = [ 1.0; 2.0; 3.0 ] } ]
+            |> RadarChart.withAccessibleTitle "Radar A11y"
+            |> RadarChart.withDescription "Radar Desc"
+            |> RadarChart.toSvg
+        XDocument.Parse radarSvg |> ignore
+        Assert.Contains("<title>Radar A11y</title>", radarSvg)
+        Assert.Contains("<desc>Radar Desc</desc>", radarSvg)
+
+        let slopeSvg =
+            SlopeChart.create [ { Label = "Team"; Left = 10.0; Right = 20.0 } ]
+            |> SlopeChart.withAccessibleTitle "Slope A11y"
+            |> SlopeChart.withDescription "Slope Desc"
+            |> SlopeChart.toSvg
+        XDocument.Parse slopeSvg |> ignore
+        Assert.Contains("<title>Slope A11y</title>", slopeSvg)
+        Assert.Contains("<desc>Slope Desc</desc>", slopeSvg)
+
+    [<Fact>]
+    let ``null or empty accessibility text does not emit empty tags or crash`` () =
+        let svg =
+            Series.line [ 0.0, 1.0; 1.0, 2.0 ]
+            |> Graph.createWithSeries
+            |> Graph.withAccessibleTitle null
+            |> Graph.withDescription ""
+            |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        Assert.DoesNotContain("<title>", svg)
+        Assert.DoesNotContain("<desc>", svg)
+
+module HorizontalStackedBarTests =
+
+    open System.Text.RegularExpressions
+    open System.Xml.Linq
+    open FsCheck
+
+    let private clippedRects (svg : string) =
+        let m = Regex.Match(svg, "<g clip-path=\"[^\"]+\">(.*?)</g>")
+        if not m.Success then []
+        else
+            Regex.Matches(m.Groups.[1].Value, "<rect[^>]*/>")
+            |> Seq.map (fun r -> r.Value)
+            |> List.ofSeq
+
+    let private attrFloat name (tag : string) =
+        let m = Regex.Match(tag, "(?:^|\\s)" + name + "=\"([^\"]+)\"")
+        float m.Groups.[1].Value
+
+    [<Fact>]
+    let ``horizontalStackedBar stacks positive segments rightward and bounds cover cumulative totals`` () =
+        let s1 = Series.byRow [ 30.0; 50.0 ] |> Series.horizontalStackedBar |> Series.withLabel "A"
+        let s2 = Series.byRow [ 40.0; 20.0 ] |> Series.horizontalStackedBar |> Series.withLabel "B"
+        let graph =
+            Graph.createWithSeries s1
+            |> Graph.addSeries s2
+            |> Graph.withYCategories [ "Row 1"; "Row 2" ]
+        let _, xMax = Scale.domain graph.XScale
+        Assert.True(xMax >= 70.0, sprintf "Expected X max >= 70, got %f" xMax)
+        let svg = GraphVG.toSvg graph
+        XDocument.Parse svg |> ignore
+        let rects =
+            Regex.Matches(svg, "<g clip-path=\"[^\"]+\">(.*?)</g>")
+            |> Seq.collect (fun g -> Regex.Matches(g.Groups.[1].Value, "<rect[^>]*/>") |> Seq.map (fun r -> r.Value))
+            |> List.ofSeq
+        Assert.Equal(4, rects.Length)
+        // Row 1: second segment starts right where first segment ends
+        let r1FirstEnd = attrFloat "x" rects.[0] + attrFloat "width" rects.[0]
+        let r1SecondStart = attrFloat "x" rects.[2]
+        Assert.InRange(r1SecondStart, r1FirstEnd - 0.5, r1FirstEnd + 0.5)
+
+    [<Fact>]
+    let ``horizontalStackedBar supports diverging survey bars with negative and positive stacks`` () =
+        let neg1 = Series.byRow [ -10.0; -20.0 ] |> Series.horizontalStackedBar |> Series.withLabel "Strongly Disagree"
+        let neg2 = Series.byRow [ -15.0; -10.0 ] |> Series.horizontalStackedBar |> Series.withLabel "Disagree"
+        let pos1 = Series.byRow [ 35.0; 25.0 ] |> Series.horizontalStackedBar |> Series.withLabel "Agree"
+        let pos2 = Series.byRow [ 20.0; 30.0 ] |> Series.horizontalStackedBar |> Series.withLabel "Strongly Agree"
+        let graph =
+            Graph.createWithSeries neg1
+            |> Graph.addSeries neg2
+            |> Graph.addSeries pos1
+            |> Graph.addSeries pos2
+            |> Graph.withYCategories [ "Q1"; "Q2" ]
+        let xMin, xMax = Scale.domain graph.XScale
+        Assert.True(xMin <= -30.0, sprintf "Expected X min <= -30, got %f" xMin)
+        Assert.True(xMax >= 55.0, sprintf "Expected X max >= 55, got %f" xMax)
+        let svg = GraphVG.toSvg graph
+        XDocument.Parse svg |> ignore
+        Assert.DoesNotContain("NaN", svg)
+        Assert.DoesNotContain("Infinity", svg)
+
+    [<Fact>]
+    let ``horizontalNormalizedStackedBar normalizes rows to 100 percent and formats value labels with percent`` () =
+        let a = Series.byRow [ 25.0; 60.0 ] |> Series.horizontalNormalizedStackedBar |> Series.withValueLabels
+        let b = Series.byRow [ 75.0; 40.0 ] |> Series.horizontalNormalizedStackedBar |> Series.withValueLabels
+        let graph =
+            Graph.createWithSeries a
+            |> Graph.addSeries b
+            |> Graph.withYCategories [ "One"; "Two" ]
+        let svg = GraphVG.toSvg graph
+        XDocument.Parse svg |> ignore
+        Assert.Contains("25%", svg)
+        Assert.Contains("75%", svg)
+        Assert.Contains("60%", svg)
+        Assert.Contains("40%", svg)
+
+    [<Fact>]
+    let ``horizontalStackedBar handles mismatched lengths and non-finite values safely`` () =
+        let s1 = Series.horizontalStackedBar [ 10.0, 1.0; nan, 2.0; 20.0, 3.0 ]
+        let s2 = Series.horizontalStackedBar [ 5.0, 1.0; infinity, 2.0 ]
+        let svg = Graph.createWithSeries s1 |> Graph.addSeries s2 |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        Assert.DoesNotContain("NaN", svg)
+        Assert.DoesNotContain("Infinity", svg)
+
+    [<Property>]
+    let ``horizontalStackedBar draws one rect per point across stacked layers`` (xs0 : PositiveInt list) (xs1 : PositiveInt list) =
+        let n = min (min xs0.Length xs1.Length) 10
+        n < 1 ||
+        (
+            let toVals ls = ls |> List.truncate n |> List.map (fun (x : PositiveInt) -> float x.Get)
+            let s0 = Series.byRow (toVals xs0) |> Series.horizontalStackedBar
+            let s1 = Series.byRow (toVals xs1) |> Series.horizontalStackedBar
+            let graph = Graph.createWithSeries s0 |> Graph.addSeries s1
+            Graph.drawSeries graph |> List.length = n * 2
+        )

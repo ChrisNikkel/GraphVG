@@ -8,6 +8,12 @@ type SubplotLayout =
     | Single
     | Grid of rows: int * cols: int
 
+type SharedAxes =
+    | Independent
+    | ShareX
+    | ShareY
+    | ShareBoth
+
 type PointShape = Circle | Square | Diamond | Cross | Triangle
 
 type StrokeDash =
@@ -93,6 +99,8 @@ type SeriesKind =
     | Sunburst of nodes: SunburstNode list
     | StackedBar
     | NormalizedStackedBar
+    | HorizontalStackedBar
+    | HorizontalNormalizedStackedBar
     | StripPlot
     | HorizontalStripPlot
 
@@ -112,6 +120,7 @@ type Series =
         ColorScale : (float -> Color) option
         ErrorBars : ErrorBar option
         Tooltip : (float * float -> string) option
+        ValueLabels : (float -> string) option
         YAxis : YAxisSide
         Panel : (int * int) option
     }
@@ -137,6 +146,7 @@ module Series =
             ColorScale = None
             ErrorBars = None
             Tooltip = None
+            ValueLabels = None
             YAxis = YLeft
             Panel = None
         }
@@ -269,6 +279,19 @@ module Series =
     let withTooltip (f : float * float -> string) (series : Series) =
         { series with Tooltip = Some f }
 
+    let private defaultValueLabelFormat kind =
+        match kind with
+        | NormalizedStackedBar | HorizontalNormalizedStackedBar -> fun value -> sprintf "%.0f%%" value
+        | _ -> formatNumber (sprintf "%.4g")
+
+    /// Shows formatted numeric values directly on bars, stacked bars, histograms, and heatmap cells.
+    let withValueLabels (series : Series) =
+        { series with ValueLabels = Some (defaultValueLabelFormat series.Kind) }
+
+    /// Shows value labels formatted with a custom function on bars, stacked bars, histograms, and heatmap cells.
+    let withValueLabelFormat (format : float -> string) (series : Series) =
+        { series with ValueLabels = Some format }
+
     let onRightAxis (series : Series) = { series with YAxis = YRight }
 
     let withPanel (row : int) (col : int) (series : Series) = { series with Panel = Some (row, col) }
@@ -396,6 +419,16 @@ module Series =
     let normalizedStackedBar points =
         create NormalizedStackedBar points
 
+    /// Horizontal stacked bars; positive values stack rightward from zero and negative values stack leftward (diverging bars).
+    /// Points are (value, yRow) pairs — pair with Series.byRow and Graph.withYCategories.
+    let horizontalStackedBar points =
+        create HorizontalStackedBar points
+
+    /// Horizontal 100% stacked bars normalized per row.
+    /// Points are (value, yRow) pairs — pair with Series.byRow and Graph.withYCategories.
+    let horizontalNormalizedStackedBar points =
+        create HorizontalNormalizedStackedBar points
+
     let stripPlot (xPosition : float) (values : float list) =
         let points = values |> List.map (fun v -> xPosition, v)
         create StripPlot points
@@ -484,7 +517,7 @@ module Series =
             | _ -> series
         | SegmentedLine ->
             { series with Points = series.Points |> List.map (fun point -> if isFinitePoint point then point else (nan, nan)) }
-        | StackedArea | NormalizedStackedArea | Streamgraph | StackedBar | NormalizedStackedBar | Pie _ | Funnel _ | Treemap _ ->
+        | StackedArea | NormalizedStackedArea | Streamgraph | StackedBar | NormalizedStackedBar | HorizontalStackedBar | HorizontalNormalizedStackedBar | Pie _ | Funnel _ | Treemap _ ->
             { series with Points = series.Points |> List.map (fun (x, y) -> finiteOrZero x, finiteOrZero y) }
         | kind ->
             let finiteKind =
@@ -546,6 +579,12 @@ module Series =
         | HorizontalBar | HorizontalLollipop ->
             let xs, ys = series.Points |> List.unzip
             (min 0.0 (List.min xs), List.max xs), (List.min ys - 0.5, List.max ys + 0.5)
+        | HorizontalStackedBar ->
+            let xs, ys = series.Points |> List.unzip
+            (List.fold min 0.0 xs, List.fold max 0.0 xs), (List.min ys - 0.5, List.max ys + 0.5)
+        | HorizontalNormalizedStackedBar ->
+            let _, ys = series.Points |> List.unzip
+            (0.0, 100.0), (List.min ys - 0.5, List.max ys + 0.5)
         | Heatmap _ ->
             let xs, ys = series.Points |> List.unzip
             let halfSpan values =

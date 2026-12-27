@@ -18,6 +18,8 @@ type SlopeChart =
         RightLabel : string
         Theme : Theme
         Title : string option
+        AccessibleTitle : string option
+        Description : string option
         TitleFontSize : float
     }
 
@@ -30,16 +32,33 @@ module SlopeChart =
             RightLabel = ""
             Theme = Theme.empty
             Title = None
+            AccessibleTitle = None
+            Description = None
             TitleFontSize = canvasSize * 0.022
         }
 
-    let withLeftLabel label chart  = { chart with LeftLabel = label }
+    let withLeftLabel label chart = { chart with LeftLabel = label }
     let withRightLabel label chart = { chart with RightLabel = label }
-    let withTheme theme chart      = { chart with Theme = theme }
-    let withTitle title chart      = { chart with Title = Some title }
+    let withTheme theme chart = { chart with Theme = theme }
+    let withTitle title chart = { chart with Title = Some title }
+    let withAccessibleTitle (title : string) (chart : SlopeChart) = { chart with AccessibleTitle = Option.ofObj title }
+    let withDescription (description : string) (chart : SlopeChart) = { chart with Description = Option.ofObj description }
     let withTitleFontSize sz chart = { chart with TitleFontSize = sz }
 
     // ── Rendering ─────────────────────────────────────────────────────────────
+
+    let private applyAccessibility (chart : SlopeChart) (svg : Svg) =
+        let effectiveTitle =
+            chart.AccessibleTitle
+            |> Option.orElse chart.Title
+            |> Option.filter (fun text -> not (String.IsNullOrEmpty text))
+        let withTitle =
+            match effectiveTitle with
+            | Some title -> svg |> Svg.withTitle title
+            | None -> svg
+        match chart.Description |> Option.filter (fun text -> not (String.IsNullOrEmpty text)) with
+        | Some desc -> withTitle |> Svg.withDescription desc
+        | None -> withTitle
 
     let private buildSvg (chart : SlopeChart) =
         let cs = canvasSize
@@ -52,6 +71,7 @@ module SlopeChart =
         if validItems.IsEmpty then
             Svg.ofList [ bg ]
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
+            |> applyAccessibility chart
         else
 
         let axisPen = chart.Theme.AxisPen
@@ -170,6 +190,7 @@ module SlopeChart =
         |> List.concat
         |> Svg.ofList
         |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
+        |> applyAccessibility chart
 
     let toSvg (chart : SlopeChart) =
         buildSvg chart |> Svg.toString |> XmlText.removeInvalidCharacters

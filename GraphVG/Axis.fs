@@ -357,6 +357,43 @@ module Axis =
             let gap = alPad
             verticalAxisElements (width, height) pen axis x tickSign anchor labelOffset anchor (tickSign * (axis.TickLength + labelOffset + maxTickWidth + axis.FontSize / 2.0 + gap))
 
+    /// Renders an axis aligned to a subplot panel box so edge ticks and labels point outward into panel margins.
+    let internal toElementsInPanel (left, top, width, height) theme (spacing : LayoutSpacing) (axis : Axis) =
+        let pen = theme.AxisPen
+        let tlPad = spacing.TickLabelPadding
+        let alPad = spacing.AxisLabelPadding
+        match axis.Position with
+        | Bottom ->
+            horizontalAxisElements
+                (width, height)
+                pen
+                axis
+                (top + height)
+                1.0
+                HangingBaseline
+                (tlPad - 2.0)
+                HangingBaseline
+                (axis.TickLength + axis.FontSize + alPad + 2.0)
+        | Top ->
+            horizontalAxisElements
+                (width, height)
+                pen
+                axis
+                top
+                -1.0
+                AlphabeticBaseline
+                (-(tlPad - 1.0))
+                AlphabeticBaseline
+                (-axis.TickLength - axis.FontSize - alPad)
+        | Left ->
+            let maxTickWidth = estimatedTickLabelWidth axis
+            verticalAxisElements (width, height) pen axis left -1.0 End tlPad Middle (-(axis.TickLength + tlPad + maxTickWidth + axis.FontSize / 2.0 + alPad))
+        | Right ->
+            let maxTickWidth = estimatedTickLabelWidth axis
+            verticalAxisElements (width, height) pen axis (left + width) 1.0 Start tlPad Start (axis.TickLength + tlPad + maxTickWidth + axis.FontSize / 2.0 + alPad)
+        | HorizontalAt _ | VerticalAt _ ->
+            toElementsOnCanvas (left + width, top + height) theme spacing axis
+
     let toElementsWithSpacing theme (spacing : LayoutSpacing) (axis : Axis) =
         toElementsOnCanvas (axisCanvasSize axis, axisCanvasSize axis) theme spacing axis
 

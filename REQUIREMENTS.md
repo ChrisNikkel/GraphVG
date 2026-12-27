@@ -35,15 +35,8 @@ GraphVG has no formal release until this list is feature complete, so breaking A
 
 From comparing GraphVG with the demo galleries of Plotly.NET, Vega-Lite, Chart.js, Observable Plot, ECharts, Matplotlib, and ScottPlot. Listed in priority order within each group.
 
-### Chart basics
-
-- **REQ-38: Value labels.** Show values on bars, stacked bars, and heatmap cells without one annotation per value.
-- **REQ-39: Subplot titles and shared axes.** A title per panel, and an option for panels to share scales. Panels should also honor category and date axes, which they ignore today.
-- **REQ-40: Accessibility text.** SVG `<title>` and `<desc>` for screen readers.
-
 ### Series
 
-- **REQ-41: Horizontal stacked bars**, including diverging bars for survey results.
 - **REQ-42: Box plot outliers.** Whiskers at 1.5 times the interquartile range, with outliers as points.
 - **REQ-43: Smooth lines, density curves, and trend lines** as ready-made series.
 - **REQ-44: Polar line, scatter, and rose charts.**

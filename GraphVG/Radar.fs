@@ -16,6 +16,8 @@ type RadarChart =
         Labels : string option list
         Theme : Theme
         Title : string option
+        AccessibleTitle : string option
+        Description : string option
         TitleFontSize : float
         RingCount : int
     }
@@ -28,6 +30,8 @@ module RadarChart =
             Labels = List.replicate series.Length None
             Theme = Theme.empty
             Title = None
+            AccessibleTitle = None
+            Description = None
             TitleFontSize = canvasSize * 0.022
             RingCount = 5
         }
@@ -36,9 +40,24 @@ module RadarChart =
 
     let withTheme theme chart = { chart with Theme = theme }
     let withTitle title chart = { chart with Title = Some title }
+    let withAccessibleTitle (title : string) (chart : RadarChart) = { chart with AccessibleTitle = Option.ofObj title }
+    let withDescription (description : string) (chart : RadarChart) = { chart with Description = Option.ofObj description }
     let withTitleFontSize size chart = { chart with TitleFontSize = size }
     let withLabels (labels : string list) chart = { chart with Labels = labels |> List.map Some }
     let withRingCount n chart = { chart with RingCount = max 1 (min maximumRingCount n) }
+
+    let private applyAccessibility (chart : RadarChart) (svg : Svg) =
+        let effectiveTitle =
+            chart.AccessibleTitle
+            |> Option.orElse chart.Title
+            |> Option.filter (fun text -> not (String.IsNullOrEmpty text))
+        let withTitle =
+            match effectiveTitle with
+            | Some title -> svg |> Svg.withTitle title
+            | None -> svg
+        match chart.Description |> Option.filter (fun text -> not (String.IsNullOrEmpty text)) with
+        | Some desc -> withTitle |> Svg.withDescription desc
+        | None -> withTitle
 
     let private buildSvg (chart : RadarChart) =
         let cs = canvasSize
@@ -48,6 +67,7 @@ module RadarChart =
         let emptyResult () =
             Svg.ofList [ bgEl ]
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
+            |> applyAccessibility chart
 
         if chart.Series.IsEmpty then emptyResult ()
         else
@@ -205,6 +225,7 @@ module RadarChart =
                 |> List.concat
                 |> Svg.ofList
                 |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))
+                |> applyAccessibility chart
 
     let toSvg (chart : RadarChart) =
         buildSvg chart |> Svg.toString |> XmlText.removeInvalidCharacters

@@ -45,3 +45,27 @@ let logScaleSubplotsGraph =
     |> Graph.withTheme Theme.light
     |> Graph.withLegend (Legend.create LegendBottom)
     |> Graph.withTitle "Response Latency — Logarithmic Y Subplots"
+
+// Fictional 1×2 titled subplots with shared Y scale, X categories, and bar value labels.
+let titledSharedCategorySubplotsGraph =
+    let online =
+        Series.byCategory [ 42.0; 58.0; 51.0; 69.0 ]
+        |> Series.bar
+        |> Series.withLabel "Online"
+        |> Series.withValueLabels
+        |> Series.withPanel 0 0
+    let retail =
+        Series.byCategory [ 29.0; 34.0; 31.0; 44.0 ]
+        |> Series.bar
+        |> Series.withLabel "Retail"
+        |> Series.withValueLabels
+        |> Series.withPanel 0 1
+    Graph.create [ online; retail ] (0.5, 4.5) (0.0, 80.0)
+    |> Graph.withXCategories [ "Q1"; "Q2"; "Q3"; "Q4" ]
+    |> Graph.withLayout (Grid(1, 2))
+    |> Graph.withSharedAxes ShareY
+    |> Graph.withPanelTitle 0 0 "Online Channel"
+    |> Graph.withPanelTitle 0 1 "Retail Channel"
+    |> Graph.withTheme Theme.light
+    |> Graph.withTitle "Quarterly Orders by Channel (Shared Y)"
+    |> Graph.withDescription "Side-by-side comparison of fictional quarterly orders for Online and Retail channels on a shared Y axis."

@@ -6,6 +6,10 @@ All notable changes to GraphVG will be documented in this file.
 
 ### Added
 - `CalendarHeatmap` series kind (`Series.calendarHeatmap`): daily calendar grid with week columns, Mon–Sun rows, month abbreviations on the X axis, a right-margin color ramp, and missing days filled with the background color
+- Direct value labels via `Series.withValueLabels` and `Series.withValueLabelFormat` on bars, horizontal bars, vertical and horizontal stacked bars, histograms, and heatmap cells, with automatic contrasting text color
+- Subplot enhancements: per-panel titles (`Graph.withPanelTitle`, `Graph.withPanelTitles`), shared panel scales (`SharedAxes` DU with `Graph.withSharedAxes`), and category/date axis support inside subplot panels
+- SVG accessibility text (`<title>` and `<desc>`) via `withAccessibleTitle` and `withDescription` on `Graph`, `PieChart`, `RadarChart`, and `SlopeChart` (charts with a visible `Title` also populate `<title>` unless overridden)
+- Horizontal stacked and diverging bars via `Series.horizontalStackedBar` (`HorizontalStackedBar`) and `Series.horizontalNormalizedStackedBar` (`HorizontalNormalizedStackedBar`)
 
 ### Security
 - `Sunburst` guards against cyclic `Parent` links, deep parent chains, and duplicate edges so untrusted input cannot trigger a `StackOverflowException` or exponential recursion
