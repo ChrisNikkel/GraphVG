@@ -67,15 +67,18 @@ type SunburstNode =
 type SeriesKind =
     | Scatter
     | Line
+    | SmoothLine
     | StepLine of StepMode
     | Area
+    | Density
     | StackedArea
     | NormalizedStackedArea
     | Streamgraph
     | Histogram of binWidth: float
-    | Box
+    | Box of outliers: float list
     | Bar
     | HorizontalBar
+    | GanttBar of ends: float list
     | Bubble of sizes: float list
     | Heatmap of values: float list
     | CalendarHeatmap of entries: (DateTime * float) list
@@ -157,6 +160,31 @@ module Series =
     let line points =
         create Line points
 
+    /// Smooth monotone cubic spline through (x, y) points without overshoot.
+    let smoothLine points =
+        create SmoothLine points
+
+    /// Ordinary least squares linear trend line fitted to (x, y) points (dashed by default).
+    let trendLine (points : (float * float) list) =
+        let finite = points |> List.filter isFinitePoint
+        match CommonMath.linearRegression finite with
+        | Some (slope, intercept) ->
+            let xs = finite |> List.map fst
+            let xMin = List.min xs
+            let xMax = List.max xs
+            create Line [ xMin, slope * xMin + intercept; xMax, slope * xMax + intercept ]
+            |> fun s -> { s with StrokeDash = Dashed }
+        | None ->
+            create Line [] |> fun s -> { s with StrokeDash = Dashed }
+
+    /// 1D Gaussian kernel density curve estimated from raw values using Silverman's rule.
+    let density (values : float list) =
+        create Density (CommonMath.kdeCurve None 120 values)
+
+    /// 1D Gaussian kernel density curve estimated from raw values with an explicit bandwidth.
+    let densityWithBandwidth (bandwidth : float) (values : float list) =
+        create Density (CommonMath.kdeCurve (Some bandwidth) 120 values)
+
     let stepLine points =
         create (StepLine After) points
 
@@ -194,6 +222,18 @@ module Series =
 
     let horizontalBar points =
         create HorizontalBar points
+
+    /// Horizontal Gantt timeline bars from (yRow, xStart, xEnd) triples.
+    let gantt (tasks : (float * float * float) list) =
+        let points = tasks |> List.map (fun (yRow, xStart, _) -> xStart, yRow)
+        let ends = tasks |> List.map (fun (_, _, xEnd) -> xEnd)
+        create (GanttBar ends) points
+
+    /// Horizontal Gantt timeline bars from (yRow, startDate, endDate) triples; pair with Graph.withXDates.
+    let ganttByDate (tasks : (float * DateTime * DateTime) list) =
+        tasks
+        |> List.map (fun (yRow, startDate, endDate) -> yRow, DateTicks.toValue startDate, DateTicks.toValue endDate)
+        |> gantt
 
     let lollipop points =
         create Lollipop points
@@ -346,30 +386,55 @@ module Series =
 
     // ── Box plot / Violin (shared summary) ────────────────────────────────────
 
-    let private boxSummaryPoints (position : float) (values : float list) =
+    let private percentile (sorted : float array) (p : float) =
+        let n = sorted.Length
+        let idx = p * float (n - 1)
+        let lower = int (floor idx)
+        let upper = min (n - 1) (int (ceil idx))
+        sorted.[lower] + (idx - float lower) * (sorted.[upper] - sorted.[lower])
+
+    let private violinSummaryPoints (position : float) (values : float list) =
         let sorted = values |> List.filter Double.IsFinite |> List.sort |> Array.ofList
         let n = Array.length sorted
         if n = 0 || not (Double.IsFinite position) then []
         else
-            let percentile p =
-                let idx = p * float (n - 1)
-                let lower = int (floor idx)
-                let upper = min (n - 1) (int (ceil idx))
-                sorted.[lower] + (idx - float lower) * (float sorted.[upper] - float sorted.[lower])
             [ position, sorted.[0]
-              position, percentile 0.25
-              position, percentile 0.50
-              position, percentile 0.75
+              position, percentile sorted 0.25
+              position, percentile sorted 0.50
+              position, percentile sorted 0.75
               position, sorted.[n - 1] ]
 
+    /// Tukey 1.5×IQR box summary: returns (5 summary points [whiskerLow; Q1; median; Q3; whiskerHigh], outliers).
+    let private tukeyBoxSummary (position : float) (values : float list) =
+        let sorted = values |> List.filter Double.IsFinite |> List.sort |> Array.ofList
+        let n = Array.length sorted
+        if n = 0 || not (Double.IsFinite position) then [], []
+        else
+            let q1 = percentile sorted 0.25
+            let med = percentile sorted 0.50
+            let q3 = percentile sorted 0.75
+            let iqr = q3 - q1
+            let lowerFence = q1 - 1.5 * iqr
+            let upperFence = q3 + 1.5 * iqr
+            let inliers = sorted |> Array.filter (fun v -> v >= lowerFence && v <= upperFence)
+            let outliers = sorted |> Array.filter (fun v -> v < lowerFence || v > upperFence) |> Array.toList
+            let whiskerLow = if inliers.Length > 0 then min q1 inliers.[0] else q1
+            let whiskerHigh = if inliers.Length > 0 then max q3 inliers.[inliers.Length - 1] else q3
+            [ position, whiskerLow
+              position, q1
+              position, med
+              position, q3
+              position, whiskerHigh ], outliers
+
     let boxAt (position : float) (values : float list) =
-        create Box (boxSummaryPoints position values)
+        let points, outliers = tukeyBoxSummary position values
+        create (Box outliers) points
 
     let box (values : float list) =
         boxAt 0.5 values
 
     let violinAt (position : float) (values : float list) =
-        create (Violin values) (boxSummaryPoints position values)
+        create (Violin values) (violinSummaryPoints position values)
 
     let violin (values : float list) =
         violinAt 0.5 values
@@ -450,7 +515,7 @@ module Series =
     let internal withoutNonFinite (series : Series) =
         let pairedValues =
             match series.Kind with
-            | Bubble values | Heatmap values | Band values | Dumbbell values when values.Length = series.Points.Length -> Some values
+            | Bubble values | Heatmap values | Band values | Dumbbell values | GanttBar values when values.Length = series.Points.Length -> Some values
             | _ -> None
         let keep =
             match pairedValues with
@@ -514,6 +579,7 @@ module Series =
             match series.Kind with
             | Violin values -> { series with Kind = Violin (values |> List.filter Double.IsFinite) }
             | RidgeLine values -> { series with Kind = RidgeLine (values |> List.filter Double.IsFinite) }
+            | Box outliers -> { series with Kind = Box (outliers |> List.filter Double.IsFinite) }
             | _ -> series
         | SegmentedLine ->
             { series with Points = series.Points |> List.map (fun point -> if isFinitePoint point then point else (nan, nan)) }
@@ -526,6 +592,8 @@ module Series =
                 | Heatmap values -> Heatmap (kept values)
                 | Band values -> Band (kept values)
                 | Dumbbell values -> Dumbbell (kept values)
+                | GanttBar values -> GanttBar (kept values)
+                | Box outliers -> Box (outliers |> List.filter Double.IsFinite)
                 | RidgeLine values -> RidgeLine (values |> List.filter Double.IsFinite)
                 | Violin values -> Violin (values |> List.filter Double.IsFinite)
                 | other -> other
@@ -553,10 +621,22 @@ module Series =
         | Histogram binWidth ->
             let xs, ys = series.Points |> List.unzip
             (List.min xs, List.max xs + binWidth), (0.0, List.fold max 0.0 ys)
-        | Box | Violin _ ->
+        | Box outliers ->
+            let xs, ys = series.Points |> List.unzip
+            let position = List.min xs
+            let allY = ys @ (outliers |> List.filter Double.IsFinite)
+            (position - 0.5, position + 0.5), (List.min allY, List.max allY)
+        | Violin _ ->
             let xs, ys = series.Points |> List.unzip
             let position = List.min xs
             (position - 0.5, position + 0.5), (List.min ys, List.max ys)
+        | Density ->
+            let xs, ys = series.Points |> List.unzip
+            (List.min xs, List.max xs), (0.0, List.fold max 0.0 ys)
+        | GanttBar ends ->
+            let xStarts, ys = series.Points |> List.unzip
+            let allX = xStarts @ (ends |> List.filter Double.IsFinite)
+            (List.min allX, List.max allX), (List.min ys - 0.5, List.max ys + 0.5)
         | Bar | Lollipop ->
             let xs, ys = series.Points |> List.unzip
             (List.min xs - 0.5, List.max xs + 0.5), (min 0.0 (List.min ys), List.max ys)

@@ -199,7 +199,7 @@ module GraphVG =
         let positiveXValues (series : Series) =
             let extra =
                 match series.Kind with
-                | Dumbbell x2Values -> x2Values
+                | Dumbbell x2Values | GanttBar x2Values -> x2Values
                 | Candlestick bars | StockBar bars -> bars |> List.map (fun bar -> bar.X)
                 | _ -> []
             (series.Points |> List.map fst) @ extra
@@ -249,7 +249,7 @@ module GraphVG =
         let includeZeroYKind kind =
             match kind with
             | Bar | StackedBar | NormalizedStackedBar
-            | Area | StackedArea | NormalizedStackedArea
+            | Area | Density | StackedArea | NormalizedStackedArea
             | Lollipop | Waterfall _ | Histogram _ -> true
             | _ -> false
 

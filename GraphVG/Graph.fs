@@ -201,7 +201,7 @@ module Graph =
         let policy =
             match series.Kind with
             | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar | HorizontalStackedBar | HorizontalNormalizedStackedBar
-            | Area | StackedArea | NormalizedStackedArea -> IncludeZero
+            | Area | Density | StackedArea | NormalizedStackedArea -> IncludeZero
             | Heatmap _ | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> Tight
             | _ -> Padded 0.1
         let domain, range = pointBounds [ series ]
@@ -769,7 +769,8 @@ module Graph =
         let halfStroke = (series.StrokeWidth |> Option.defaultValue 1.0) / 2.0
         match series.Kind with
         | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> None
-        | Scatter | Lollipop | HorizontalLollipop | Dumbbell _ | BumpLine -> Some (max halfStroke (radiusOr 0.006))
+        | Scatter | Lollipop | HorizontalLollipop | Dumbbell _ | BumpLine | SmoothLine -> Some (max halfStroke (radiusOr 0.006))
+        | SeriesKind.Box _ -> Some (max halfStroke (canvasSize * 0.006))
         | StripPlot | HorizontalStripPlot -> Some (radiusOr 0.004 * 3.5)
         | Bubble _ -> Some (radiusOr 0.04)
         | _ -> Some halfStroke
@@ -902,6 +903,35 @@ module Graph =
                         |> Style.withFillOpacity 0.0
                         |> applyDash series.StrokeDash
                     [ Polyline.ofList (series.Points |> List.map toSvgPoint) |> Element.createWithStyle style ]
+                | SeriesKind.SmoothLine ->
+                    let strokePen = series.StrokeWidth |> Option.map (fun width -> seriesPen |> Pen.withWidth (Length.ofFloat width)) |> Option.defaultValue seriesPen
+                    let curveStyle =
+                        Style.createWithPen strokePen
+                        |> Style.withFillOpacity 0.0
+                        |> applyDash series.StrokeDash
+                    let dotStyle = Style.empty |> Style.withFillPen seriesPen
+                    let svgCoords = series.Points |> List.map toCoord
+                    let curveEls =
+                        match svgCoords with
+                        | [] | [ _ ] -> []
+                        | first :: _ ->
+                            let segments = CommonMath.monotoneCubicBeziers svgCoords
+                            let path =
+                                segments
+                                |> List.fold (fun currentPath (c1, c2, targetPt) ->
+                                    currentPath
+                                    |> Path.addCubicBezierCurveTo Absolute (Point.ofFloats c1) (Point.ofFloats c2) (Point.ofFloats targetPt))
+                                    (Path.empty |> Path.addMoveTo Absolute (Point.ofFloats first))
+                            [ path |> Element.createWithStyle curveStyle ]
+                    let dotEls =
+                        let dotRadius = series.PointRadius |> Option.defaultValue 0.0
+                        if dotRadius <= 0.0 then []
+                        else
+                            svgCoords
+                            |> List.map (fun coord ->
+                                Circle.create (Point.ofFloats coord) (Length.ofFloat dotRadius)
+                                |> Element.createWithStyle dotStyle)
+                    curveEls @ dotEls
                 | SeriesKind.SegmentedLine ->
                     let strokePen = series.StrokeWidth |> Option.map (fun width -> seriesPen |> Pen.withWidth (Length.ofFloat width)) |> Option.defaultValue seriesPen
                     let style =
@@ -983,6 +1013,28 @@ module Graph =
                         | (firstX, _) :: _ when isFunctionOfX -> series.Points @ [ fst (List.last series.Points), baseline; firstX, baseline ]
                         | points -> points
                     [ Polygon.ofList (outline |> List.map toSvgPoint) |> Element.createWithStyle style ]
+                | Density ->
+                    if series.Points.IsEmpty then []
+                    else
+                        let strokePen = series.StrokeWidth |> Option.map (fun w -> seriesPen |> Pen.withWidth (Length.ofFloat w)) |> Option.defaultValue seriesPen
+                        let baseline = scaleBaseline yScale
+                        let curvePts = series.Points |> List.map toSvgPoint
+                        let firstX = fst (List.head series.Points)
+                        let lastX = fst (List.last series.Points)
+                        let fillStyle =
+                            Style.empty
+                            |> Style.withFillPen (seriesPen |> Pen.withOpacity (series.Opacity * 0.3))
+                        let strokeStyle =
+                            Style.createWithPen strokePen
+                            |> Style.withFillOpacity 0.0
+                            |> applyDash series.StrokeDash
+                        let fillEl =
+                            Polygon.ofList (toSvgPoint (firstX, baseline) :: curvePts @ [ toSvgPoint (lastX, baseline) ])
+                            |> Element.createWithStyle fillStyle
+                        let strokeEl =
+                            Polyline.ofList curvePts
+                            |> Element.createWithStyle strokeStyle
+                        [ fillEl; strokeEl ]
                 | Band highs ->
                     let count = min series.Points.Length highs.Length
                     if count = 0 then []
@@ -1039,7 +1091,7 @@ module Graph =
                                     else []
                             | _ -> []
                         rectEl :: labelEls)
-                | SeriesKind.Box ->
+                | SeriesKind.Box outliers ->
                     match series.Points with
                     | [ (xPos, yMin); (_, q1); (_, median); (_, q3); (_, yMax) ] ->
                         let halfWidth = series.PointRadius |> Option.defaultValue (canvasSize * 0.04)
@@ -1055,6 +1107,16 @@ module Graph =
                             |> Style.withFillPen seriesPen
                             |> Style.withFillOpacity 0.2
                         let strokeStyle = Style.createWithPen seriesPen
+                        let outlierRadius = min (canvasSize * 0.0045) (max (canvasSize * 0.0025) (halfWidth * 0.18))
+                        let outlierStyle =
+                            Style.createWithPen (seriesPen |> Pen.withWidth (Length.ofFloat (canvasSize * 0.0018)))
+                            |> Style.withFillOpacity 0.0
+                        let outlierEls =
+                            outliers
+                            |> List.filter Double.IsFinite
+                            |> List.map (fun value ->
+                                Circle.create (Point.ofFloats (svgX, svgY value)) (Length.ofFloat outlierRadius)
+                                |> Element.createWithStyle outlierStyle)
                         [
                             Rect.create
                                 (Point.ofFloats (svgX - halfWidth, svgQ3))
@@ -1070,7 +1132,7 @@ module Graph =
                             |> Element.createWithStyle strokeStyle
                             Line.create (Point.ofFloats (svgX - halfWidth / 2.0, svgMax)) (Point.ofFloats (svgX + halfWidth / 2.0, svgMax))
                             |> Element.createWithStyle strokeStyle
-                        ]
+                        ] @ outlierEls
                     | _ -> []
                 | Violin rawValues ->
                     let finiteValues = rawValues |> List.filter Double.IsFinite
@@ -1241,6 +1303,65 @@ module Graph =
                                                   |> Text.withBaseline CentralBaseline
                                                   |> Element.createWithStyle (Style.empty |> Style.withFill (contrastingTextColor seriesPen.Color graph.Theme.AxisPen.Color)) ]
                                             else []
+                                | None -> []
+                            rectEl :: labelEls)
+                | GanttBar ends ->
+                    let count = min series.Points.Length ends.Length
+                    if count = 0 then []
+                    else
+                        let fillStyle =
+                            Style.createWithPen seriesPen
+                            |> Style.withFillPen seriesPen
+                            |> Style.withFillOpacity series.Opacity
+                        let fullBarHeight = series.PointRadius |> Option.defaultValue (canvasSize * 0.04)
+                        let visibleGanttSeries =
+                            graph.Series
+                            |> List.mapi (fun idx s -> idx, s)
+                            |> List.filter (fun (_, s) ->
+                                s.Visible && (match s.Kind with | GanttBar _ -> true | _ -> false))
+                        List.zip (series.Points |> List.take count) (ends |> List.take count)
+                        |> List.collect (fun ((xStart, yRow), xEnd) ->
+                            let sharingIndices =
+                                visibleGanttSeries
+                                |> List.choose (fun (idx, s) ->
+                                    if s.Points |> List.exists (fun (_, py) -> abs (py - yRow) < epsilon) then Some idx
+                                    else None)
+                            let slotCount = max 1 sharingIndices.Length
+                            let slotIndex =
+                                sharingIndices
+                                |> List.tryFindIndex ((=) i)
+                                |> Option.defaultValue 0
+                            let barHeight = fullBarHeight / float slotCount
+                            let svgX1, svgY = toCoord (xStart, yRow)
+                            let svgX2, _ = toCoord (xEnd, yRow)
+                            let centerY = svgY + (float slotIndex - float (slotCount - 1) / 2.0) * barHeight
+                            let rectLeft = min svgX1 svgX2
+                            let rectW = max 1.0 (abs (svgX2 - svgX1))
+                            let rectTop = centerY - barHeight / 2.0
+                            let rectEl =
+                                Rect.create
+                                    (Point.ofFloats (rectLeft, rectTop))
+                                    (Area.ofFloats (rectW, barHeight))
+                                |> Element.createWithStyle fillStyle
+                            let labelEls =
+                                match series.ValueLabels with
+                                | Some format ->
+                                    let duration = abs (xEnd - xStart)
+                                    let text = formatValueLabel format duration
+                                    if text = "" then []
+                                    else
+                                        let fontSize = min (canvasSize * 0.011) (barHeight * 0.55)
+                                        let textW = estimatedTextWidth fontSize text
+                                        let gap = canvasSize * 0.006
+                                        if textW + 2.0 * gap <= rectW && barHeight >= canvasSize * 0.014 then
+                                            [ centeredValueLabel (rectLeft + rectW / 2.0) centerY fontSize (contrastingTextColor seriesPen.Color (Color.ofName White)) text ]
+                                        elif rectLeft + rectW + gap + textW <= width then
+                                            [ Text.create (Point.ofFloats (rectLeft + rectW + gap, centerY)) text
+                                              |> Text.withFontSize fontSize
+                                              |> Text.withAnchor Start
+                                              |> Text.withBaseline CentralBaseline
+                                              |> Element.createWithStyle (Style.empty |> Style.withFillPen graph.Theme.AxisPen) ]
+                                        else []
                                 | None -> []
                             rectEl :: labelEls)
                 | SeriesKind.Lollipop ->

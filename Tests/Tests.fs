@@ -1453,11 +1453,14 @@ module HistogramTests =
 module BoxPlotTests =
 
     let private values = [ 2.0; 4.0; 4.0; 4.0; 5.0; 5.0; 7.0; 9.0 ]
+    let private noOutlierValues = [ 2.0; 3.0; 4.0; 5.0; 6.0; 7.0; 8.0 ]
 
     [<Fact>]
     let ``box creates Box kind series`` () =
         let s = Series.box values
-        Assert.Equal(SeriesKind.Box, s.Kind)
+        match s.Kind with
+        | SeriesKind.Box outliers -> Assert.Equal<float list>([ 9.0 ], outliers)
+        | other -> failwithf "Expected Box kind, got %A" other
 
     [<Fact>]
     let ``box has exactly 5 points`` () =
@@ -1465,11 +1468,11 @@ module BoxPlotTests =
         Assert.Equal(5, s.Points.Length)
 
     [<Fact>]
-    let ``box points are ordered min Q1 median Q3 max`` () =
-        let s = Series.box values
+    let ``box points are ordered whiskerLow Q1 median Q3 whiskerHigh`` () =
+        let s = Series.box noOutlierValues
         let ys = s.Points |> List.map snd
-        Assert.Equal(List.min values, ys.[0], 10)
-        Assert.Equal(List.max values, ys.[4], 10)
+        Assert.Equal(List.min noOutlierValues, ys.[0], 10)
+        Assert.Equal(List.max noOutlierValues, ys.[4], 10)
         Assert.True(ys.[0] <= ys.[1] && ys.[1] <= ys.[2] && ys.[2] <= ys.[3] && ys.[3] <= ys.[4])
 
     [<Fact>]
@@ -1479,11 +1482,13 @@ module BoxPlotTests =
         Assert.True(xs |> List.forall (fun x -> CommonMath.isNear 3.0 x))
 
     [<Fact>]
-    let ``box renders 6 elements (rect + median + 2 whiskers + 2 caps)`` () =
-        let s = Series.box values
-        let graph = Graph.create [ s ] (0.0, 1.0) (0.0, 10.0)
-        let elements = Graph.drawSeries graph
-        Assert.Equal(6, elements.Length)
+    let ``box renders 6 elements without outliers and 6 plus outlier count with outliers`` () =
+        let plain = Series.box noOutlierValues
+        let plainGraph = Graph.create [ plain ] (0.0, 1.0) (0.0, 10.0)
+        Assert.Equal(6, Graph.drawSeries plainGraph |> List.length)
+        let withOutlier = Series.box values
+        let outlierGraph = Graph.create [ withOutlier ] (0.0, 1.0) (0.0, 10.0)
+        Assert.Equal(7, Graph.drawSeries outlierGraph |> List.length)
 
     [<Fact>]
     let ``box createWithSeries produces valid SVG`` () =
@@ -4586,3 +4591,208 @@ module SemanticSvgTests =
         let slopeSvg = Chart.slope "L" "R" [ "X", 1.0, 2.0 ] |> Chart.toSvg
         Assert.Contains("class=\"graphvg-axes\"", slopeSvg)
         Assert.Contains("class=\"graphvg-series\"", slopeSvg)
+
+module GanttChartTests =
+
+    open System
+    open System.Text.RegularExpressions
+    open System.Xml.Linq
+    open FsCheck
+
+    let private clippedRects (svg : string) =
+        Regex.Matches(svg, "<g clip-path=\"[^\"]+\">(.*?)</g>")
+        |> Seq.collect (fun g -> Regex.Matches(g.Groups.[1].Value, "<rect[^>]*/>") |> Seq.map (fun r -> r.Value))
+        |> List.ofSeq
+
+    let private attrFloat name (tag : string) =
+        let m = Regex.Match(tag, "(?:^|\\s)" + name + "=\"([^\"]+)\"")
+        float m.Groups.[1].Value
+
+    [<Fact>]
+    let ``gantt renders one horizontal rect per task with configurable bar height`` () =
+        let tasks =
+            Series.gantt [ 1.0, 0.0, 3.0; 2.0, 2.0, 7.0; 3.0, 5.0, 10.0 ]
+            |> Series.withPointRadius 30.0
+            |> Series.withLabel "Phase 1"
+        let graph =
+            Graph.createWithSeries tasks
+            |> Graph.withYCategories [ "Task A"; "Task B"; "Task C" ]
+        let svg = GraphVG.toSvg graph
+        XDocument.Parse svg |> ignore
+        let rects = clippedRects svg
+        Assert.Equal(3, rects.Length)
+        Assert.All(rects, fun tag ->
+            Assert.InRange(attrFloat "height" tag, 29.9, 30.1)
+            Assert.True(attrFloat "width" tag > 0.0))
+
+    [<Fact>]
+    let ``multiple gantt series group on shared rows and support dates and value labels`` () =
+        let planned = Series.gantt [ 1.0, 0.0, 5.0; 2.0, 3.0, 8.0 ] |> Series.withLabel "Planned" |> Series.withValueLabels
+        let actual = Series.gantt [ 1.0, 0.0, 6.0; 2.0, 4.0, 10.0 ] |> Series.withLabel "Actual"
+        let graph =
+            Graph.createWithSeries planned
+            |> Graph.addSeries actual
+            |> Graph.withYCategories [ "Design"; "Build" ]
+        let svg = GraphVG.toSvg graph
+        XDocument.Parse svg |> ignore
+        let rects = clippedRects svg
+        Assert.Equal(4, rects.Length)
+        // Shared row 1 splits bar height so planned and actual do not overlap
+        Assert.NotEqual(attrFloat "y" rects.[0], attrFloat "y" rects.[2])
+        Assert.Contains(">5<", svg)
+
+        let byDate =
+            Series.ganttByDate
+                [
+                    1.0, DateTime(2025, 1, 1), DateTime(2025, 2, 1)
+                    2.0, DateTime(2025, 2, 1), DateTime(2025, 3, 15)
+                ]
+            |> Graph.createWithSeries
+            |> Graph.withXDates
+            |> Graph.withYCategories [ "Alpha"; "Beta" ]
+            |> GraphVG.toSvg
+        XDocument.Parse byDate |> ignore
+        Assert.Equal(2, (clippedRects byDate).Length)
+
+        let chartSvg = Chart.gantt [ "Spec", 0.0, 4.0; "Code", 3.0, 9.0 ] |> Chart.toSvg
+        XDocument.Parse chartSvg |> ignore
+        Assert.Contains("Spec", chartSvg)
+        Assert.Contains("Code", chartSvg)
+
+    [<Fact>]
+    let ``gantt sanitizes non-finite entries without crashing`` () =
+        let svg =
+            Series.gantt [ 1.0, 0.0, 5.0; 2.0, nan, 6.0; 3.0, 1.0, infinity ]
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        Assert.DoesNotContain("NaN", svg)
+        Assert.DoesNotContain("Infinity", svg)
+        Assert.Equal(1, (clippedRects svg).Length)
+
+    [<Property>]
+    let ``gantt bounds cover all starts and ends`` (spans : NonEmptyArray<PositiveInt * PositiveInt>) =
+        let tasks =
+            spans.Get
+            |> Array.truncate 10
+            |> Array.mapi (fun i (s, d) -> float (i + 1), float s.Get, float (s.Get + d.Get))
+            |> Array.toList
+        let series = Series.gantt tasks
+        let (xMin, xMax), _ = Series.bounds series
+        tasks |> List.forall (fun (_, s, e) -> s >= xMin && e <= xMax)
+
+module BoxOutlierTests =
+
+    open System.Xml.Linq
+    open FsCheck
+
+    [<Fact>]
+    let ``box plot places whiskers at 1.5 IQR fences and renders low and high outliers as circles`` () =
+        // Core [10..20] has Q1=12.5, Q3=17.5, IQR=5.0 -> fences [5.0, 25.0]
+        // Outliers: -10.0 and 40.0
+        let sample = [ -10.0; 10.0; 12.0; 13.0; 15.0; 17.0; 18.0; 20.0; 40.0 ]
+        let series = Series.box sample
+        match series.Kind with
+        | SeriesKind.Box outliers ->
+            Assert.Equal<float list>([ -10.0; 40.0 ], outliers)
+        | other -> failwithf "Expected Box, got %A" other
+        let ys = series.Points |> List.map snd
+        Assert.Equal(10.0, ys.[0], 10)
+        Assert.Equal(20.0, ys.[4], 10)
+        // Auto-bounds must cover the outliers too
+        let _, (yMin, yMax) = Series.bounds series
+        Assert.Equal(-10.0, yMin, 10)
+        Assert.Equal(40.0, yMax, 10)
+        let graph = Graph.createWithSeries series
+        Assert.Equal(8, Graph.drawSeries graph |> List.length)
+        let svg = GraphVG.toSvg graph
+        XDocument.Parse svg |> ignore
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(svg, "<circle\\b").Count)
+
+    [<Property>]
+    let ``box bounds always include both whiskers and every outlier`` (values : NonEmptyArray<NormalFloat>) =
+        let vs = values.Get |> Array.map (fun v -> v.Get) |> Array.toList
+        let series = Series.box vs
+        let _, (yMin, yMax) = Series.bounds series
+        vs |> List.forall (fun v -> v >= yMin - CommonMath.epsilon && v <= yMax + CommonMath.epsilon)
+
+module SmoothDensityTrendTests =
+
+    open System
+    open System.Xml.Linq
+    open FsCheck
+
+    [<Fact>]
+    let ``smoothLine renders cubic bezier path and preserves monotonicity without overshoot`` () =
+        let points = [ 0.0, 0.0; 1.0, 1.0; 2.0, 1.0; 3.0, 4.0; 4.0, 4.0 ]
+        let segments = CommonMath.monotoneCubicBeziers points
+        Assert.Equal(points.Length - 1, segments.Length)
+        // On the flat segment (1,1) -> (2,1), control points must stay at y = 1 (no overshoot)
+        let (_, c1y), (_, c2y), _ = segments.[1]
+        Assert.Equal(1.0, c1y, 10)
+        Assert.Equal(1.0, c2y, 10)
+
+        let svg =
+            Series.smoothLine points
+            |> Series.withPointRadius 4.0
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        Assert.Contains("<path", svg)
+        Assert.Contains("C", svg)
+        Assert.Contains("<circle", svg)
+
+        let chartSvg = Chart.smoothLine points |> Chart.toSvg
+        XDocument.Parse chartSvg |> ignore
+        Assert.Contains("<path", chartSvg)
+
+    [<Fact>]
+    let ``density and densityWithBandwidth render smooth filled curve with zero baseline`` () =
+        let sample = [ 1.0; 2.0; 2.5; 3.0; 3.2; 3.8; 4.0; 5.0; 6.0 ]
+        let s = Series.density sample
+        Assert.Equal(Density, s.Kind)
+        Assert.Equal(120, s.Points.Length)
+        let _, (yMin, yMax) = Series.bounds s
+        Assert.Equal(0.0, yMin, 10)
+        Assert.True(yMax > 0.0)
+        let svg = Graph.createWithSeries s |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        Assert.Contains("<polygon", svg)
+        Assert.Contains("<polyline", svg)
+
+        let customBw = Series.densityWithBandwidth 0.5 sample |> Graph.createWithSeries |> GraphVG.toSvg
+        XDocument.Parse customBw |> ignore
+        Assert.Empty((Series.density []).Points)
+        Assert.Empty((Series.density [ nan; infinity ]).Points)
+
+        let chartSvg = Chart.density sample |> Chart.toSvg
+        XDocument.Parse chartSvg |> ignore
+        Assert.Contains("<polygon", chartSvg)
+
+    [<Fact>]
+    let ``trendLine fits exact OLS line for collinear points and handles degenerate inputs`` () =
+        let collinear = [ 0.0, 3.0; 1.0, 5.0; 2.0, 7.0; 4.0, 11.0 ]
+        match CommonMath.linearRegression collinear with
+        | Some (slope, intercept) ->
+            Assert.Equal(2.0, slope, 10)
+            Assert.Equal(3.0, intercept, 10)
+        | None -> failwith "Expected linear regression result"
+
+        let trend = Series.trendLine collinear
+        Assert.Equal(StrokeDash.Dashed, trend.StrokeDash)
+        Assert.Equal(2, trend.Points.Length)
+        Assert.Equal(3.0, snd trend.Points.[0], 10)
+        Assert.Equal(11.0, snd trend.Points.[1], 10)
+
+        Assert.Equal(None, CommonMath.linearRegression [ 1.0, 2.0 ])
+        Assert.Equal(None, CommonMath.linearRegression [ 1.0, 2.0; 1.0, 5.0 ])
+        Assert.Empty((Series.trendLine [ nan, 1.0 ]).Points)
+
+    [<Property>]
+    let ``linearRegression recovers exact slope and intercept for any non-vertical line`` (slopeInt : int) (interceptInt : int) =
+        let m = float (slopeInt % 20)
+        let b = float (interceptInt % 50)
+        let pts = [ for x in 0 .. 5 -> float x, m * float x + b ]
+        match CommonMath.linearRegression pts with
+        | Some (slope, intercept) -> CommonMath.isNear m slope && CommonMath.isNear b intercept
+        | None -> false

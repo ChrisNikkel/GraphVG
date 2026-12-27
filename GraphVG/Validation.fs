@@ -123,6 +123,8 @@ module Validation =
                 diagnostics.Add(mkDiagnostic DiagnosticSeverity.Warning "MISMATCHED_SERIES_LENGTH" (sprintf "Band series[%d] has %d upper bounds for %d points." index highs.Length series.Points.Length) (Some "Use Series.band with (x, yLow, yHigh) triples."))
             | Dumbbell x2s when x2s.Length <> series.Points.Length ->
                 diagnostics.Add(mkDiagnostic DiagnosticSeverity.Warning "MISMATCHED_SERIES_LENGTH" (sprintf "Dumbbell series[%d] has %d end values for %d points." index x2s.Length series.Points.Length) (Some "Use Series.dumbbell with (yRow, x1, x2) triples."))
+            | GanttBar ends when ends.Length <> series.Points.Length ->
+                diagnostics.Add(mkDiagnostic DiagnosticSeverity.Warning "MISMATCHED_SERIES_LENGTH" (sprintf "GanttBar series[%d] has %d end values for %d tasks." index ends.Length series.Points.Length) (Some "Use Series.gantt with (yRow, xStart, xEnd) triples."))
             | Hexbin radius when not (Double.IsFinite radius) || radius <= 0.0 ->
                 diagnostics.Add(mkDiagnostic DiagnosticSeverity.Error "INVALID_HEXBIN_RADIUS" (sprintf "Hexbin series[%d] has invalid radius %g." index radius) (Some "Pass a positive finite radius to Series.hexbin."))
             | Sunburst nodes when hasSunburstCycle nodes ->
@@ -150,6 +152,8 @@ module Validation =
                         match series.Kind with
                         | HorizontalBar | HorizontalLollipop | HorizontalStackedBar | HorizontalNormalizedStackedBar ->
                             Some "Horizontal series use (value, row) points; pair Series.byRow with Graph.withYCategories or widen X/Y bounds."
+                        | GanttBar _ ->
+                            Some "GanttBar uses (yRow, xStart, xEnd) triples; pair with Graph.withYCategories or widen X/Y bounds."
                         | _ ->
                             Some "Widen the X/Y domain or use Graph.createWithSeries for automatic bounds."
                     diagnostics.Add(mkDiagnostic DiagnosticSeverity.Warning "POINTS_CLIPPED" (sprintf "All points in series[%d] fall outside the visible plot domain." index) hint)

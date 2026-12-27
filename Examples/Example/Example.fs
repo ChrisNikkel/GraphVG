@@ -16,6 +16,15 @@ let examples =
             Chart = StandardGraph LineCharts.styledSeriesGraph
         }
         {
+            FileName = "smooth-trend.html"
+            Title = "Smooth Line & Trend Line"
+            Description = "Fictional monthly throughput — monotone cubic spline curve overlaid with an ordinary least squares dashed trend line and raw observations."
+            Category = LineAndArea
+            SourceFile = "LineCharts.fs"
+            BindingName = "smoothTrendGraph"
+            Chart = StandardGraph LineCharts.smoothTrendGraph
+        }
+        {
             FileName = "step-line.html"
             Title = "Step Line"
             Description = "Electricity rate tiers that change at fixed hours — three step modes (After, Before, Mid) overlaid so you can compare the geometry."
@@ -115,6 +124,15 @@ let examples =
             SourceFile = "StackedBarCharts.fs"
             BindingName = "divergingSurveyGraph"
             Chart = StandardGraph StackedBarCharts.divergingSurveyGraph
+        }
+        {
+            FileName = "gantt-release.html"
+            Title = "Gantt Chart"
+            Description = "Fictional product release schedule across Planning, Build, and Launch phases — horizontal task bars aligned to category rows and calendar dates."
+            Category = BarAndBullet
+            SourceFile = "BarCharts.fs"
+            BindingName = "ganttReleaseGraph"
+            Chart = StandardGraph BarCharts.ganttReleaseGraph
         }
         {
             FileName = "waterfall.html"
@@ -249,11 +267,20 @@ let examples =
         {
             FileName = "box-plot.html"
             Title = "Box Plot"
-            Description = "Three groups of 80 samples showing median, quartiles, and whiskers."
+            Description = "Three groups of samples showing median, quartiles, 1.5×IQR Tukey whiskers, and outlier points."
             Category = Distributions
             SourceFile = "DistributionCharts.fs"
             BindingName = "boxPlotGraph"
             Chart = StandardGraph DistributionCharts.boxPlotGraph
+        }
+        {
+            FileName = "density-curve.html"
+            Title = "Density Curve"
+            Description = "Fictional Express vs Standard delivery times rendered as overlaid 1D Gaussian KDE density curves."
+            Category = Distributions
+            SourceFile = "DistributionCharts.fs"
+            BindingName = "densityCurveGraph"
+            Chart = StandardGraph DistributionCharts.densityCurveGraph
         }
         {
             FileName = "violin-plot.html"

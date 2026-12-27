@@ -102,6 +102,82 @@ module CommonMath =
             |> List.sumBy (fun xi -> let d = x - xi in exp (-d * d / twoHSq))
             |> fun total -> total / (n * h * sqrt (2.0 * System.Math.PI))
 
+    /// Samples a 1D Gaussian kernel density curve across [min - 3h, max + 3h].
+    let kdeCurve (bandwidth : float option) (samples : int) (values : float list) : (float * float) list =
+        let finite = values |> List.filter System.Double.IsFinite
+        if finite.IsEmpty then []
+        else
+            let h =
+                match bandwidth with
+                | Some b when System.Double.IsFinite b && b > 0.0 -> b
+                | _ -> silvermanBandwidth finite
+            let safeSamples = max 2 (min 1000 samples)
+            let lo = List.min finite - 3.0 * h
+            let hi = List.max finite + 3.0 * h
+            let step = (hi - lo) / float (safeSamples - 1)
+            [ for i in 0 .. safeSamples - 1 ->
+                let x = lo + float i * step
+                x, gaussianKde h finite x ]
+
+    /// Ordinary least squares linear regression: returns Some (slope, intercept) for 2+ finite points with non-zero x variance.
+    let linearRegression (points : (float * float) list) : (float * float) option =
+        let finite = points |> List.filter (fun (x, y) -> System.Double.IsFinite x && System.Double.IsFinite y)
+        if finite.Length < 2 then None
+        else
+            let n = float finite.Length
+            let meanX = (finite |> List.sumBy fst) / n
+            let meanY = (finite |> List.sumBy snd) / n
+            let sxx = finite |> List.sumBy (fun (x, _) -> let dx = x - meanX in dx * dx)
+            if sxx <= epsilon then None
+            else
+                let sxy = finite |> List.sumBy (fun (x, y) -> (x - meanX) * (y - meanY))
+                let slope = sxy / sxx
+                let intercept = meanY - slope * meanX
+                if System.Double.IsFinite slope && System.Double.IsFinite intercept then
+                    Some (slope, intercept)
+                else None
+
+    /// Fritsch–Carlson monotone cubic Hermite spline segments as cubic Bezier (c1, c2, endPoint) triples.
+    let monotoneCubicBeziers (points : (float * float) list) : ((float * float) * (float * float) * (float * float)) list =
+        let pts = Array.ofList points
+        let n = pts.Length
+        if n < 2 then []
+        else
+            let slopes =
+                Array.init (n - 1) (fun k ->
+                    let x0, y0 = pts.[k]
+                    let x1, y1 = pts.[k + 1]
+                    let dx = x1 - x0
+                    if abs dx < epsilon then 0.0 else (y1 - y0) / dx)
+            let tangents = Array.zeroCreate<float> n
+            tangents.[0] <- slopes.[0]
+            tangents.[n - 1] <- slopes.[n - 2]
+            for k in 1 .. n - 2 do
+                if slopes.[k - 1] * slopes.[k] <= 0.0 then
+                    tangents.[k] <- 0.0
+                else
+                    tangents.[k] <- (slopes.[k - 1] + slopes.[k]) / 2.0
+            for k in 0 .. n - 2 do
+                let d = slopes.[k]
+                if abs d < epsilon then
+                    tangents.[k] <- 0.0
+                    tangents.[k + 1] <- 0.0
+                else
+                    let alpha = tangents.[k] / d
+                    let beta = tangents.[k + 1] / d
+                    let normSq = alpha * alpha + beta * beta
+                    if normSq > 9.0 then
+                        let scale = 3.0 / sqrt normSq
+                        tangents.[k] <- scale * alpha * d
+                        tangents.[k + 1] <- scale * beta * d
+            [ for k in 0 .. n - 2 ->
+                let x0, y0 = pts.[k]
+                let x1, y1 = pts.[k + 1]
+                let dx = x1 - x0
+                let c1 = x0 + dx / 3.0, y0 + tangents.[k] * dx / 3.0
+                let c2 = x1 - dx / 3.0, y1 - tangents.[k + 1] * dx / 3.0
+                c1, c2, (x1, y1) ]
+
     // ── Flat-top hexbin ──────────────────────────────────────────────────────────
 
     let private sqrt3 = sqrt 3.0

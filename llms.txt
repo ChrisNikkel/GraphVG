@@ -19,8 +19,11 @@ let svg =
 
 `Chart` constructors:
 - `Chart.line (points : (float * float) list)`
+- `Chart.smoothLine (points : (float * float) list)`
 - `Chart.scatter (points : (float * float) list)`
 - `Chart.area (points : (float * float) list)`
+- `Chart.density (values : float list)`
+- `Chart.gantt (tasks : (string * float * float) list)`
 - `Chart.bar (categories : string list) (values : float list)`
 - `Chart.horizontalBar (categories : string list) (values : float list)`
 - `Chart.histogram (values : float list)`
@@ -71,10 +74,10 @@ let checkedSvg = GraphVG.toSvgChecked graph // Result<string, Diagnostic list>
 
 | Category | Constructors & Input Shapes |
 | --- | --- |
-| XY / Lines | `scatter`, `line`, `stepLine` (`withStepMode Before\|After\|Mid`), `bumpLine`, `area`, `stackedArea`, `normalizedStackedArea`, `streamgraph` — `(float * float) list` |
+| XY / Lines | `scatter`, `line`, `smoothLine`, `trendLine`, `stepLine` (`withStepMode Before\|After\|Mid`), `bumpLine`, `area`, `density`, `densityWithBandwidth`, `stackedArea`, `normalizedStackedArea`, `streamgraph` — `(float * float) list` (or `float list` for `density`) |
 | Bars | `bar`, `stackedBar`, `normalizedStackedBar`, `lollipop`, `waterfall` (`withTotalAt`) — `(x, value) list` |
-| Horizontal bars | `horizontalBar`, `horizontalStackedBar` (negative stacks left for diverging surveys), `horizontalNormalizedStackedBar`, `horizontalLollipop` — `(value, yRow) list` |
-| Distributions | `histogram`, `histogramWithBins n`, `box`, `boxAt x`, `violin`, `violinAt x`, `ridgeLine yBase`, `stripPlot x`, `horizontalStrip y` — `float list` |
+| Horizontal bars | `horizontalBar`, `horizontalStackedBar` (negative stacks left for diverging surveys), `horizontalNormalizedStackedBar`, `horizontalLollipop` — `(value, yRow) list`; `gantt` `(yRow, xStart, xEnd)` / `ganttByDate` `(yRow, startDate, endDate)` |
+| Distributions | `histogram`, `histogramWithBins n`, `box` (1.5×IQR whiskers + outliers), `boxAt x`, `violin`, `violinAt x`, `density`, `ridgeLine yBase`, `stripPlot x`, `horizontalStrip y` — `float list` |
 | Multi-value | `bubble` `(x, y, size)`, `band` `(x, yLow, yHigh)`, `dumbbell` `(yRow, x1, x2)`, `heatmap` `(col, row, value)`, `calendarHeatmap` `(DateTime * float) list`, `hexbin radius points` |
 | Financial | `candlestick`, `stockBar` — `PriceBar list` (`{ X; Open; High; Low; Close }`) |
 | Hierarchical / Flow | `pie` `float list` (`withSliceLabels`), `funnel` `(label * value) list`, `treemap` `(label * value) list`, `sunburst` `SunburstNode list`, `bullet` `BulletData list`, `parallelSets` `dims flows` |

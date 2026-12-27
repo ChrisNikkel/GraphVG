@@ -110,3 +110,38 @@ let horizontalBarGraph =
     |> Graph.withAxes (
         Some (Axis.create Bottom xScale |> Axis.withTicks 5 |> Axis.withTickFormat (sprintf "%.1fh") |> Axis.withLabel "Hours per day"),
         Some (Axis.create Left yScale |> Axis.withRoundTicks 7 |> Axis.withTickFormat catFormatter |> Axis.hideBoundsTick |> Axis.hideBoundsLabel))
+
+// Fictional product release timeline across three phases — Gantt chart with date X axis.
+let ganttReleaseGraph =
+    let d month day = System.DateTime(2025, month, day)
+    let planning =
+        Series.ganttByDate
+            [
+                1.0, d 1 6, d 1 24
+                2.0, d 1 20, d 2 14
+            ]
+        |> Series.withLabel "Planning"
+    let build =
+        Series.ganttByDate
+            [
+                3.0, d 2 10, d 3 21
+                4.0, d 2 24, d 4 4
+                5.0, d 3 17, d 4 18
+            ]
+        |> Series.withLabel "Build"
+    let launch =
+        Series.ganttByDate
+            [
+                6.0, d 4 14, d 5 2
+                7.0, d 5 1, d 5 16
+            ]
+        |> Series.withLabel "Launch"
+    Graph.createWithSeries planning
+    |> Graph.addSeries build
+    |> Graph.addSeries launch
+    |> Graph.withYCategories [ "Discovery"; "Architecture"; "Core API"; "Web UI"; "Integration"; "Beta QA"; "Release" ]
+    |> Graph.withXDates
+    |> Graph.withTheme Theme.editorial
+    |> Graph.withLegend (Legend.create LegendTop)
+    |> Graph.withTitle "Product Release Schedule (Gantt)"
+    |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)

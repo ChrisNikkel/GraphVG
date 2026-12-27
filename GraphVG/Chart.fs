@@ -40,6 +40,10 @@ module Chart =
     let line (points : (float * float) list) =
         ofSeries [ Series.line points ]
 
+    /// Creates a smooth monotone cubic spline chart from (x, y) points with Theme.editorial.
+    let smoothLine (points : (float * float) list) =
+        ofSeries [ Series.smoothLine points ]
+
     /// Creates a scatter chart from (x, y) points with Theme.editorial.
     let scatter (points : (float * float) list) =
         ofSeries [ Series.scatter points ]
@@ -47,6 +51,20 @@ module Chart =
     /// Creates an area chart from (x, y) points with Theme.editorial.
     let area (points : (float * float) list) =
         ofSeries [ Series.area points ]
+
+    /// Creates a 1D kernel density chart from raw float values with Theme.editorial.
+    let density (values : float list) =
+        ofSeries [ Series.density values ]
+
+    /// Creates a Gantt timeline chart from (taskName, xStart, xEnd) triples with Theme.editorial.
+    let gantt (tasks : (string * float * float) list) =
+        let names = tasks |> List.map (fun (name, _, _) -> name)
+        let indexed = tasks |> List.mapi (fun i (_, startVal, endVal) -> float (i + 1), startVal, endVal)
+        Series.gantt indexed
+        |> Graph.createWithSeries
+        |> Graph.withYCategories names
+        |> Graph.withTheme Theme.editorial
+        |> GraphChart
 
     /// Creates a vertical bar chart with named X categories and Theme.editorial.
     let bar (categories : string list) (values : float list) =

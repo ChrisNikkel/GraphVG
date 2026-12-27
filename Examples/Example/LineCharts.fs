@@ -221,3 +221,31 @@ let dailyOrdersGraph =
     |> Graph.withTitle "Daily Orders, First Half of 2025"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withSize 1400.0 700.0
+
+// Fictional monthly throughput with raw observations, a monotone smooth curve, and an OLS linear trend line.
+let smoothTrendGraph =
+    let points =
+        [
+            1.0, 24.0; 2.0, 29.0; 3.0, 27.0; 4.0, 38.0
+            5.0, 44.0; 6.0, 41.0; 7.0, 52.0; 8.0, 58.0
+            9.0, 55.0; 10.0, 67.0; 11.0, 72.0; 12.0, 79.0
+        ]
+    let smooth =
+        Series.smoothLine points
+        |> Series.withLabel "Smooth Spline"
+        |> Series.withStrokeWidth 3.0
+    let trend =
+        Series.trendLine points
+        |> Series.withLabel "Linear Trend"
+        |> Series.withStrokeWidth 2.0
+    let dots =
+        Series.scatter points
+        |> Series.withLabel "Observations"
+        |> Series.withPointRadius 5.0
+    Graph.createWithSeries smooth
+    |> Graph.addSeries trend
+    |> Graph.addSeries dots
+    |> Graph.withTheme Theme.editorial
+    |> Graph.withLegend (Legend.create LegendTop)
+    |> Graph.withTitle "Monthly Throughput — Smooth Curve & Trend Line"
+    |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)

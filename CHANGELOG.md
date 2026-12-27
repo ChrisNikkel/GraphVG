@@ -15,6 +15,11 @@ All notable changes to GraphVG will be documented in this file.
 - Graph validation diagnostics via `Validation.validate`, `GraphVG.validate`, `GraphVG.toSvgChecked`, and `Chart.validate` returning structured `Diagnostic` records (`Severity`, `Code`, `Message`, `Hint`)
 - Standard SVG 1.1/2 semantic `class` groups (`graphvg-grid`, `graphvg-series`, `graphvg-axes`, `graphvg-legend`, `graphvg-annotations`, `graphvg-color-ramp`, `graphvg-tooltips`, `graphvg-panel`, `graphvg-separators`) for clean XML inspection and CSS styling
 - Concise `llms.txt` API reference packed into the repository and NuGet package alongside expanded XML doc comments
+- Gantt chart series (`GanttBar` via `Series.gantt`, `Series.ganttByDate`, and `Chart.gantt`) with multi-series grouping on shared rows, configurable bar height via `withPointRadius`, and optional duration value labels
+- Smooth monotone cubic spline lines (`SmoothLine` via `Series.smoothLine` and `Chart.smoothLine`), 1D Gaussian KDE density curves (`Density` via `Series.density`, `Series.densityWithBandwidth`, and `Chart.density`), and OLS linear trend lines (`Series.trendLine` and `CommonMath.linearRegression`)
+
+### Changed
+- Box plots (`Box of outliers: float list`) now compute Tukey 1.5×IQR whiskers and render outlier values as open circles beyond the fences while auto-scaling bounds to include all outliers
 
 ### Security
 - `Sunburst` guards against cyclic `Parent` links, deep parent chains, and duplicate edges so untrusted input cannot trigger a `StackOverflowException` or exponential recursion
