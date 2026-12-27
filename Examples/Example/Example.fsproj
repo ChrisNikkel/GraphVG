@@ -26,6 +26,8 @@
     <Compile Include="StripPlotCharts.fs" />
     <Compile Include="SubplotCharts.fs" />
     <Compile Include="SlopeCharts.fs" />
+    <Compile Include="GalleryModel.fs" />
+    <Compile Include="GalleryHtml.fs" />
     <Compile Include="Example.fs" />
   </ItemGroup>
   <ItemGroup>
