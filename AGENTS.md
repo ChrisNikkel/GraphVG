@@ -81,6 +81,8 @@ SharpVG is the rendering dependency. Source is available in two places:
 - **Local checkout**: `~/Code/SharpVG` — read this to understand available types and functions before writing any rendering code
 - **GitHub**: [https://github.com/ChrisNikkel/SharpVG](https://github.com/ChrisNikkel/SharpVG)
 
+**Do not modify or update SharpVG while working on GraphVG.** Treat `~/Code/SharpVG` as read-only reference and build against the SharpVG NuGet version currently pinned in `GraphVG.fsproj`. Updating the GraphVG documentation wiki (`../GraphVG.wiki`) is fine and expected.
+
 **Always read SharpVG source before reaching for a raw float or a hand-rolled helper.** SharpVG likely already has what you need:
 
 - Use `Length` (not `float`) for widths, radii, font sizes, and any pixel measurement — `Length.ofFloat`, `Length.px`, etc.

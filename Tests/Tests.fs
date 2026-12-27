@@ -3418,3 +3418,259 @@ module CategoryAndDateAxisTests =
     [<InlineData(0.0, 1e-9)>]
     let ``odd date ranges do not fail`` (first : float, last : float) =
         Assert.True((DateTicksProbe.ticks 6 (first, last)).Length < 50)
+
+module SubplotLogScaleTests =
+
+    open System.Text.RegularExpressions
+
+    let private polylinePoints (svg : string) =
+        Regex.Matches(svg, "<polyline[^>]*points=\"([^\"]*)\"")
+        |> Seq.map (fun m ->
+            m.Groups.[1].Value.Split([| ' '; ',' |], System.StringSplitOptions.RemoveEmptyEntries)
+            |> Array.map float
+            |> Array.chunkBySize 2
+            |> Array.map (fun pair -> pair.[0], pair.[1])
+            |> List.ofArray)
+        |> List.ofSeq
+
+    let private textLabels (svg : string) =
+        Regex.Matches(svg, "<text[^>]*>([^<]*)</text>")
+        |> Seq.map (fun m -> m.Groups.[1].Value)
+        |> List.ofSeq
+
+    [<Fact>]
+    let ``subplot honors log Y scale spacing`` () =
+        let leftPanel = Series.line [ 1.0, 1.0; 2.0, 10.0; 3.0, 100.0 ] |> Series.withPanel 0 0
+        let rightPanel = Series.line [ 1.0, 10.0; 2.0, 1000.0; 3.0, 100000.0 ] |> Series.withPanel 0 1
+        let svg =
+            Graph.create [ leftPanel; rightPanel ] (1.0, 3.0) (1.0, 100000.0)
+            |> Graph.withYScale (Scale.log (1.0, 100000.0) (CommonMath.canvasSize, 0.0) 10.0)
+            |> Graph.withLayout (Grid(1, 2))
+            |> GraphVG.toSvg
+        Assert.DoesNotContain("NaN", svg)
+        Assert.DoesNotContain("Infinity", svg)
+        let lines = polylinePoints svg
+        Assert.Equal(2, lines.Length)
+        for points in lines do
+            let (_, y0), (_, y1), (_, y2) = points.[0], points.[1], points.[2]
+            Assert.InRange(y1, (y0 + y2) / 2.0 - 0.1, (y0 + y2) / 2.0 + 0.1)
+        let labels = textLabels svg
+        Assert.Contains("100", labels)
+        Assert.Contains("100,000", labels)
+
+    [<Fact>]
+    let ``subplot honors log X scale spacing`` () =
+        let leftPanel = Series.line [ 1.0, 1.0; 10.0, 2.0; 100.0, 3.0 ] |> Series.withPanel 0 0
+        let rightPanel = Series.line [ 1.0, 2.0; 10.0, 4.0; 100.0, 6.0 ] |> Series.withPanel 0 1
+        let svg =
+            Graph.create [ leftPanel; rightPanel ] (1.0, 100.0) (0.0, 6.0)
+            |> Graph.withXScale (Scale.log (1.0, 100.0) (0.0, CommonMath.canvasSize) 10.0)
+            |> Graph.withLayout (Grid(1, 2))
+            |> GraphVG.toSvg
+        Assert.DoesNotContain("NaN", svg)
+        Assert.DoesNotContain("Infinity", svg)
+        let lines = polylinePoints svg
+        Assert.Equal(2, lines.Length)
+        for points in lines do
+            let (x0, _), (x1, _), (x2, _) = points.[0], points.[1], points.[2]
+            Assert.InRange(x1, (x0 + x2) / 2.0 - 0.1, (x0 + x2) / 2.0 + 0.1)
+
+    [<Fact>]
+    let ``subplot log Y scale works with bar and area series`` () =
+        let barPanel = Series.bar [ 1.0, 10.0; 2.0, 100.0; 3.0, 1000.0 ] |> Series.withPanel 0 0
+        let areaPanel = Series.area [ 1.0, 5.0; 2.0, 50.0; 3.0, 500.0 ] |> Series.withPanel 0 1
+        let svg =
+            Graph.create [ barPanel; areaPanel ] (0.5, 3.5) (1.0, 1000.0)
+            |> Graph.withYScale (Scale.log (1.0, 1000.0) (CommonMath.canvasSize, 0.0) 10.0)
+            |> Graph.withLayout (Grid(1, 2))
+            |> GraphVG.toSvg
+        Assert.DoesNotContain("NaN", svg)
+        Assert.DoesNotContain("Infinity", svg)
+        Assert.Contains("<rect", svg)
+        Assert.Contains("<polygon", svg)
+
+    [<Fact>]
+    let ``subplot log scale preserves custom base`` () =
+        let panel = Series.line [ 1.0, 1.0; 2.0, 2.0; 3.0, 4.0; 4.0, 8.0 ] |> Series.withPanel 0 0
+        let svg =
+            Graph.create [ panel ] (1.0, 4.0) (1.0, 8.0)
+            |> Graph.withYScale (Scale.log (1.0, 8.0) (CommonMath.canvasSize, 0.0) 2.0)
+            |> Graph.withLayout (Grid(1, 1))
+            |> GraphVG.toSvg
+        let labels = textLabels svg
+        for expected in [ "1"; "2"; "4"; "8" ] do
+            Assert.Contains(expected, labels)
+
+    [<Property>]
+    let ``subplot log Y scale places geometric mean at pixel midpoint`` (lowStep : FsCheck.PositiveInt) (ratioStep : FsCheck.PositiveInt) =
+        let low = float (1 + lowStep.Get % 100)
+        let ratio = float (2 + ratioStep.Get % 100)
+        let high = low * ratio * ratio
+        let mid = low * ratio
+        let panel = Series.line [ 1.0, low; 2.0, mid; 3.0, high ] |> Series.withPanel 0 0
+        let svg =
+            Graph.create [ panel ] (1.0, 3.0) (low, high)
+            |> Graph.withYScale (Scale.log (low, high) (CommonMath.canvasSize, 0.0) 10.0)
+            |> Graph.withLayout (Grid(1, 1))
+            |> GraphVG.toSvg
+        let points = (polylinePoints svg).Head
+        let (_, y0), (_, y1), (_, y2) = points.[0], points.[1], points.[2]
+        abs (y1 - (y0 + y2) / 2.0) < 0.5
+
+module CalendarHeatmapTests =
+
+    open System
+    open System.Text.RegularExpressions
+    open SharpVG
+
+    let private clippedRects (svg : string) =
+        let groupMatch = Regex.Match(svg, "<g clip-path=\"[^\"]*\">(.*?)</g>")
+        if not groupMatch.Success then []
+        else
+            Regex.Matches(groupMatch.Groups.[1].Value, "<rect[^>]*>")
+            |> Seq.map (fun m -> m.Value)
+            |> List.ofSeq
+
+    let private attrFloat (name : string) (tag : string) =
+        Regex.Match(tag, sprintf " %s=\"([^\"]*)\"" name).Groups.[1].Value |> float
+
+    let private textPositions (svg : string) =
+        Regex.Matches(svg, "<text[^>]* x=\"([^\"]*)\" y=\"([^\"]*)\"[^>]*>([^<]*)</text>")
+        |> Seq.map (fun m -> m.Groups.[3].Value, (float m.Groups.[1].Value, float m.Groups.[2].Value))
+        |> List.ofSeq
+
+    [<Fact>]
+    let ``calendarHeatmap maps dates to week columns and Mon-Sun rows`` () =
+        // 2025-01-06 is Monday, 2025-01-12 is Sunday, 2025-01-13 is Monday of week 1
+        let entries =
+            [
+                DateTime(2025, 1, 6), 3.0
+                DateTime(2025, 1, 12), 7.0
+                DateTime(2025, 1, 13), 5.0
+            ]
+        let series = Series.calendarHeatmap entries
+        Assert.True(match series.Kind with | CalendarHeatmap _ -> true | _ -> false)
+        Assert.Equal<(float * float) list>([ 0.0, 0.0; 0.0, 6.0; 1.0, 0.0 ], series.Points)
+
+    [<Fact>]
+    let ``calendarHeatmap renders square cells filling the date span`` () =
+        let start = DateTime(2025, 1, 1)
+        let entries = [ for day in 0 .. 364 -> start.AddDays(float day), float (day % 10) ]
+        let graph =
+            entries
+            |> Series.calendarHeatmap
+            |> Graph.createWithSeries
+            |> Graph.withTheme Theme.light
+            |> Graph.withTitle "Daily Commit Activity"
+        Assert.Equal(1000.0, graph.Width)
+        Assert.InRange(graph.Height, 1000.0 * 7.0 / 53.0 - 0.01, 1000.0 * 7.0 / 53.0 + 0.01)
+        let rects = GraphVG.toSvg graph |> clippedRects
+        Assert.Equal(365, rects.Length)
+        Assert.All(rects, fun tag ->
+            let width = attrFloat "width" tag
+            let height = attrFloat "height" tag
+            Assert.True(width > 0.0)
+            Assert.InRange(width, height - 0.01, height + 0.01)
+            Assert.DoesNotContain(" opacity=\"", tag))
+
+    [<Fact>]
+    let ``calendarHeatmap X axis shows month abbreviations and Y axis shows Mon through Sun`` () =
+        let start = DateTime(2025, 1, 1)
+        let entries = [ for day in 0 .. 364 -> start.AddDays(float day), float (day % 8) ]
+        let svg =
+            entries
+            |> Series.calendarHeatmap
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        let labels = textPositions svg |> Map.ofList
+        let months = [ "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep"; "Oct"; "Nov"; "Dec" ]
+        for month in months do
+            Assert.True(Map.containsKey month labels, sprintf "Missing month label %s" month)
+        let monthXs = months |> List.map (fun month -> fst labels.[month])
+        Assert.True(monthXs |> List.pairwise |> List.forall (fun (a, b) -> a < b))
+        let days = [ "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat"; "Sun" ]
+        for day in days do
+            Assert.True(Map.containsKey day labels, sprintf "Missing day label %s" day)
+        let dayYs = days |> List.map (fun day -> snd labels.[day])
+        Assert.True(dayYs |> List.pairwise |> List.forall (fun (a, b) -> a < b))
+
+    [<Fact>]
+    let ``calendarHeatmap renders missing days with background color`` () =
+        let entries =
+            [
+                DateTime(2025, 1, 6), 2.0
+                DateTime(2025, 1, 10), 10.0
+            ]
+        let svg =
+            entries
+            |> Series.calendarHeatmap
+            |> Graph.createWithSeries
+            |> Graph.withTheme Theme.dark
+            |> GraphVG.toSvg
+        let rects = clippedRects svg
+        Assert.Equal(5, rects.Length)
+        let missingRects = rects |> List.filter (fun tag -> tag.Contains("fill=\"darkslategray\""))
+        Assert.Equal(3, missingRects.Length)
+
+    [<Fact>]
+    let ``calendarHeatmap renders color ramp in right margin`` () =
+        let entries =
+            [
+                DateTime(2025, 2, 1), 0.0
+                DateTime(2025, 2, 20), 25.0
+            ]
+        let graph =
+            entries
+            |> Series.calendarHeatmap
+            |> Graph.createWithSeries
+        let svg = GraphVG.toSvg graph
+        let labels = textPositions svg |> Map.ofList
+        Assert.True(Map.containsKey "0" labels)
+        Assert.True(Map.containsKey "25" labels)
+        Assert.True(fst labels.["25"] > graph.Width)
+        Assert.True(snd labels.["25"] < snd labels.["0"])
+
+    [<Fact>]
+    let ``calendarHeatmap respects custom color scale`` () =
+        let entries =
+            [
+                DateTime(2025, 4, 1), 1.0
+                DateTime(2025, 4, 2), 2.0
+            ]
+        let svg =
+            entries
+            |> Series.calendarHeatmap
+            |> Series.withColorScale (fun _ -> Color.ofName Tomato)
+            |> Graph.createWithSeries
+            |> GraphVG.toSvg
+        let rects = clippedRects svg
+        Assert.Equal(2, rects.Length)
+        Assert.All(rects, fun tag -> Assert.Contains("fill=\"tomato\"", tag))
+
+    [<Fact>]
+    let ``calendarHeatmap handles empty input and non-finite values safely`` () =
+        let emptySvg = Series.calendarHeatmap [] |> Graph.createWithSeries |> GraphVG.toSvg
+        Assert.Contains("<svg", emptySvg)
+        Assert.Empty(clippedRects emptySvg)
+        let withBad =
+            [
+                DateTime(2025, 5, 1), nan
+                DateTime(2025, 5, 2), 4.0
+                DateTime(2025, 5, 3), infinity
+            ]
+        let svg = withBad |> Series.calendarHeatmap |> Graph.createWithSeries |> GraphVG.toSvg
+        Assert.DoesNotContain("NaN", svg)
+        Assert.DoesNotContain("Infinity", svg)
+        Assert.Equal(1, (clippedRects svg).Length)
+
+    [<Property>]
+    let ``calendarHeatmap renders one square cell per day in inclusive span`` (spanStep : FsCheck.PositiveInt) =
+        let totalDays = 1 + spanStep.Get % 120
+        let first = DateTime(2025, 1, 1)
+        let last = first.AddDays(float (totalDays - 1))
+        let entries =
+            if totalDays = 1 then [ first, 5.0 ]
+            else [ first, 1.0; last, 10.0 ]
+        let rects = entries |> Series.calendarHeatmap |> Graph.createWithSeries |> GraphVG.toSvg |> clippedRects
+        rects.Length = totalDays
+        && rects |> List.forall (fun tag -> abs (attrFloat "width" tag - attrFloat "height" tag) < 0.01)

@@ -45,11 +45,15 @@ module Graph =
         | Scale.Log(_, r, b) -> Scale.Log(newDomain, r, b)
 
     let private defaultAxes xScale yScale =
-        let positionOfZero crossingScale =
+        let axisPosition crossingScale =
             let first, last = pixelRangeOf crossingScale
-            Scale.apply crossingScale 0.0 |> clamp (min first last) (max first last)
-        let xAxisPosition = positionOfZero yScale
-        let yAxisPosition = positionOfZero xScale
+            let target =
+                match crossingScale with
+                | Scale.Linear _ -> 0.0
+                | Scale.Log((lowest, _), _, _) -> lowest
+            Scale.apply crossingScale target |> clamp (min first last) (max first last)
+        let xAxisPosition = axisPosition yScale
+        let yAxisPosition = axisPosition xScale
         Some (Axis.create (HorizontalAt xAxisPosition) xScale |> Axis.hideOrigin),
         Some (Axis.create (VerticalAt yAxisPosition) yScale |> Axis.hideOrigin)
 
@@ -111,6 +115,68 @@ module Graph =
 
     let createWithSeries (rawSeries : Series) =
         let series = Series.withoutNonFinite rawSeries
+        match series.Kind with
+        | CalendarHeatmap entries ->
+            match CalendarLayout.span entries with
+            | None ->
+                let xScale, yScale = buildScales (0.0, 1.0) (0.0, 1.0)
+                {
+                    Series = [ series ]
+                    XScale = xScale
+                    YScale = yScale
+                    YScaleRight = None
+                    XAxis = None
+                    YAxis = None
+                    RightAxis = None
+                    Theme = Theme.empty
+                    Title = None
+                    TitleStyle = TitleStyle.defaults
+                    Annotations = []
+                    Legend = None
+                    DomainPolicy = Tight
+                    LayoutSpacing = LayoutSpacing.defaults
+                    Width = canvasSize
+                    Height = canvasSize
+                    Layout = SubplotLayout.Single
+                }
+            | Some calendar ->
+                let width, height = CalendarLayout.preferredSize calendar.WeekCount
+                let xScale = Scale.linear (-0.5, float calendar.WeekCount - 0.5) (0.0, width)
+                let yScale = Scale.linear (-0.5, 6.5) (0.0, height)
+                let cellSize = min (width / float calendar.WeekCount) (height / 7.0)
+                let labelFontSize = min (canvasSize * 0.012) (cellSize * 0.72)
+                let xAxis =
+                    Axis.create Bottom xScale
+                    |> Axis.withLabeledTicks (CalendarLayout.monthTicks calendar)
+                    |> Axis.withFontSize labelFontSize
+                    |> Axis.withSpine SpineStyle.Hidden
+                    |> Axis.withTickLength 0.0
+                let yAxis =
+                    Axis.create AxisPosition.Left yScale
+                    |> Axis.withLabeledTicks CalendarLayout.dayOfWeekLabels
+                    |> Axis.withFontSize labelFontSize
+                    |> Axis.withSpine SpineStyle.Hidden
+                    |> Axis.withTickLength 0.0
+                {
+                    Series = [ series ]
+                    XScale = xScale
+                    YScale = yScale
+                    YScaleRight = None
+                    XAxis = Some xAxis
+                    YAxis = Some yAxis
+                    RightAxis = None
+                    Theme = Theme.empty
+                    Title = None
+                    TitleStyle = TitleStyle.defaults
+                    Annotations = []
+                    Legend = None
+                    DomainPolicy = Tight
+                    LayoutSpacing = LayoutSpacing.defaults
+                    Width = width
+                    Height = height
+                    Layout = SubplotLayout.Single
+                }
+        | _ ->
         let policy =
             match series.Kind with
             | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar
@@ -194,7 +260,13 @@ module Graph =
         let rescale (axis : Axis option) scale newDomain =
             match axis with
             | Some labeled when isLabeled labeled -> scale
-            | _ -> Scale.linear (applyPolicy graph.DomainPolicy newDomain) (pixelRangeOf scale)
+            | _ ->
+                match scale with
+                | Scale.Linear(_, pixelRange) -> Scale.linear (applyPolicy graph.DomainPolicy newDomain) pixelRange
+                | Scale.Log(_, pixelRange, logBase) ->
+                    let lo, hi = newDomain
+                    if lo > 0.0 && hi > 0.0 then Scale.log (lo, hi) pixelRange logBase
+                    else scale
         let newXScale = rescale graph.XAxis graph.XScale domain
         let newYScale = rescale graph.YAxis graph.YScale adjustedRange
         let defaultXAxis, defaultYAxis = defaultAxes newXScale newYScale
@@ -531,6 +603,10 @@ module Graph =
                     | YRight -> graph.YScaleRight |> Option.defaultValue graph.YScale
                 let toCoord (x, y) = Scale.apply graph.XScale x, Scale.apply yScale y
                 let toSvgPoint pt = toCoord pt |> Point.ofFloats
+                let scaleBaseline scale =
+                    match scale with
+                    | Scale.Linear _ -> 0.0
+                    | Scale.Log((lowest, _), _, _) -> lowest
                 let seriesPen = Theme.penForSeries i graph.Theme |> Pen.withOpacity series.Opacity
                 match series.Kind with
                 | Scatter ->
@@ -691,13 +767,14 @@ module Graph =
                     [ Polygon.ofList (topPts @ List.rev botPts) |> Element.createWithStyle style ]
                 | Histogram binWidth ->
                     let fillStyle = Style.createWithPen seriesPen |> Style.withFillPen seriesPen
+                    let baseline = scaleBaseline yScale
                     series.Points
                     |> List.map (fun (binLeft, count) ->
                         let svgX1, svgY1 = toCoord (binLeft, count)
-                        let svgX2, svgY2 = toCoord (binLeft + binWidth, 0.0)
+                        let svgX2, svgY2 = toCoord (binLeft + binWidth, baseline)
                         Rect.create
-                            (Point.ofFloats (svgX1, svgY1))
-                            (Area.ofFloats (svgX2 - svgX1, svgY2 - svgY1))
+                            (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
+                            (Area.ofFloats (abs (svgX2 - svgX1), abs (svgY2 - svgY1)))
                         |> Element.createWithStyle fillStyle)
                 | SeriesKind.Box ->
                     match series.Points with
@@ -793,10 +870,11 @@ module Graph =
                         let groupWidth = inferMinSpacing (series.Points |> List.map fst)
                         let barWidth = groupWidth / float groupCount
                         let xOffset = (float groupIdx - float (groupCount - 1) / 2.0) * barWidth
+                        let baseline = scaleBaseline yScale
                         series.Points
                         |> List.map (fun (catX, value) ->
                             let svgX1, svgY1 = toCoord (catX + xOffset - barWidth / 2.0, value)
-                            let svgX2, svgY2 = toCoord (catX + xOffset + barWidth / 2.0, 0.0)
+                            let svgX2, svgY2 = toCoord (catX + xOffset + barWidth / 2.0, baseline)
                             Rect.create
                                 (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
                                 (Area.ofFloats (abs (svgX2 - svgX1), abs (svgY2 - svgY1)))
@@ -809,9 +887,10 @@ module Graph =
                         let groupHeight = inferMinSpacing (series.Points |> List.map snd)
                         let barHeight = groupHeight / float groupCount
                         let yOffset = (float groupIdx - float (groupCount - 1) / 2.0) * barHeight
+                        let baseline = scaleBaseline graph.XScale
                         series.Points
                         |> List.map (fun (value, catY) ->
-                            let svgX1, svgY1 = toCoord (0.0, catY + yOffset + barHeight / 2.0)
+                            let svgX1, svgY1 = toCoord (baseline, catY + yOffset + barHeight / 2.0)
                             let svgX2, svgY2 = toCoord (value, catY + yOffset - barHeight / 2.0)
                             Rect.create
                                 (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
@@ -823,10 +902,11 @@ module Graph =
                     let stemStyle = Style.createWithPen (seriesPen |> Pen.withWidth (Length.ofFloat stemWidth)) |> Style.withFillOpacity 0.0
                     let dotStyle = Style.empty |> Style.withFillPen seriesPen
                     let crossStyle = Style.createWithPen seriesPen |> Style.withFillOpacity 0.0
+                    let baseline = scaleBaseline yScale
                     series.Points
                     |> List.collect (fun (x, y) ->
                         let svgX, svgY = toCoord (x, y)
-                        let _, svgY0 = toCoord (x, 0.0)
+                        let _, svgY0 = toCoord (x, baseline)
                         let stem = Line.create (Point.ofFloats (svgX, svgY0)) (Point.ofFloats (svgX, svgY)) |> Element.createWithStyle stemStyle
                         let cap =
                             match series.PointShape with
@@ -842,10 +922,11 @@ module Graph =
                     let stemStyle = Style.createWithPen (seriesPen |> Pen.withWidth (Length.ofFloat stemWidth)) |> Style.withFillOpacity 0.0
                     let dotStyle = Style.empty |> Style.withFillPen seriesPen
                     let crossStyle = Style.createWithPen seriesPen |> Style.withFillOpacity 0.0
+                    let baseline = scaleBaseline graph.XScale
                     series.Points
                     |> List.collect (fun (x, y) ->
                         let svgX, svgY = toCoord (x, y)
-                        let svgX0, _ = toCoord (0.0, y)
+                        let svgX0, _ = toCoord (baseline, y)
                         let stem = Line.create (Point.ofFloats (svgX0, svgY)) (Point.ofFloats (svgX, svgY)) |> Element.createWithStyle stemStyle
                         let cap =
                             match series.PointShape with
@@ -879,6 +960,48 @@ module Graph =
                                 (Point.ofFloats (min svgX1 svgX2, min svgY1 svgY2))
                                 (Area.ofFloats (abs (svgX2 - svgX1) + 1.0, abs (svgY2 - svgY1) + 1.0))
                             |> Element.createWithStyle (Style.empty |> Style.withFill color |> Style.withFillOpacity series.Opacity))
+                | CalendarHeatmap entries ->
+                    match CalendarLayout.span entries with
+                    | None -> []
+                    | Some calendar ->
+                        let values = calendar.ValueByDate |> Map.values |> List.ofSeq
+                        let minValue = List.min values
+                        let maxValue = List.max values
+                        let colorScale = series.ColorScale |> Option.defaultValue (Theme.defaultHeatmapColorScale minValue maxValue)
+                        let cellWidth = abs (fst (toCoord (1.0, 0.0)) - fst (toCoord (0.0, 0.0)))
+                        let cellHeight = abs (snd (toCoord (0.0, 1.0)) - snd (toCoord (0.0, 0.0)))
+                        let side = min cellWidth cellHeight
+                        let drawSide = max 1.0 (side * 0.86)
+                        let borderColor =
+                            graph.Theme.GridPen
+                            |> Option.map (fun pen -> pen.Color)
+                            |> Option.defaultValue (Color.ofName LightGray)
+                        let borderWidth = Length.ofFloat (max 0.5 (side * 0.04))
+                        CalendarLayout.allDays calendar
+                        |> List.map (fun day ->
+                            let column = float (CalendarLayout.weekColumn calendar.StartMonday day)
+                            let row = float (CalendarLayout.dayOfWeekIndex day)
+                            let centerX, centerY = toCoord (column, row)
+                            let cellRect =
+                                Rect.create
+                                    (Point.ofFloats (centerX - drawSide / 2.0, centerY - drawSide / 2.0))
+                                    (Area.ofFloats (drawSide, drawSide))
+                            match Map.tryFind day calendar.ValueByDate with
+                            | Some value ->
+                                let style =
+                                    Style.empty
+                                    |> Style.withStroke borderColor
+                                    |> Style.withStrokeWidth borderWidth
+                                    |> Style.withFill (colorScale value)
+                                    |> Style.withFillOpacity series.Opacity
+                                cellRect |> Element.createWithStyle style
+                            | None ->
+                                let style =
+                                    Style.empty
+                                    |> Style.withStroke borderColor
+                                    |> Style.withStrokeWidth borderWidth
+                                    |> Style.withFill graph.Theme.Background
+                                cellRect |> Element.createWithStyle style)
                 | Bubble sizes ->
                     // Radius is area-proportional: a point with twice the size value renders with twice the area.
                     // The largest bubble has radius maxRadiusPx (default 40 px, or set via withPointRadius).

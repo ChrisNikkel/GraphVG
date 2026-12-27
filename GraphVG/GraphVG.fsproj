@@ -36,6 +36,7 @@
     <Compile Include="XmlText.fs" />
     <Compile Include="Scale.fs" />
     <Compile Include="DateTicks.fs" />
+    <Compile Include="CalendarLayout.fs" />
     <Compile Include="Series.fs" />
     <Compile Include="ExpressionLimits.fs" />
     <Compile Include="Plot.fs" />

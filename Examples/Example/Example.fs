@@ -121,6 +121,12 @@ let examples =
             Render = fun () -> GraphVG.toSvg ScatterCharts.heatmapGraph
         }
         {
+            FileName = "calendar-heatmap.html"
+            Title = "Calendar Heatmap"
+            Description = "Fictional daily commit activity across 2025 — week columns by Mon–Sun rows with month labels, a right-margin color ramp, and missing vacation days in background color."
+            Render = fun () -> GraphVG.toSvg ScatterCharts.calendarHeatmapGraph
+        }
+        {
             FileName = "histogram.html"
             Title = "Histogram"
             Description = "300 normally distributed samples binned automatically using Sturges' rule."
@@ -359,6 +365,12 @@ let examples =
             Title = "Subplots — Mixed Types (Dark)"
             Description = "Three chart types rendered side by side in a 1×3 grid — scatter, bar, and line each occupy their own panel with independent scales."
             Render = fun () -> GraphVG.toSvg SubplotCharts.mixedTypesGraph
+        }
+        {
+            FileName = "subplots-log.html"
+            Title = "Subplots — Logarithmic Y Scale"
+            Description = "Fictional cache and storage latency curves in a 1×2 grid — each panel fits its own positive domain on a base-10 logarithmic Y axis."
+            Render = fun () -> GraphVG.toSvg SubplotCharts.logScaleSubplotsGraph
         }
         {
             FileName = "slope-satisfaction.html"

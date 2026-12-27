@@ -33,7 +33,7 @@ Use `GraphVG.toSvg` or `GraphVG.toHtml` to get a string instead of a file.
 
 - Line, step, area, stacked area, streamgraph, and confidence band
 - Bar, stacked bar, lollipop, dumbbell, waterfall, funnel, and bullet
-- Scatter, bubble, strip plot, heatmap, and hexbin
+- Scatter, bubble, strip plot, heatmap, calendar heatmap, and hexbin
 - Histogram, box, violin, and ridgeline
 - Pie, donut, radar, sunburst, treemap, parallel sets, slope, and bump
 - Candlestick and stock bars

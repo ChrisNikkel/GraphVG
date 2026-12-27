@@ -72,6 +72,7 @@ type SeriesKind =
     | HorizontalBar
     | Bubble of sizes: float list
     | Heatmap of values: float list
+    | CalendarHeatmap of entries: (DateTime * float) list
     | Band of highs: float list
     | Candlestick of bars: PriceBar list
     | StockBar of bars: PriceBar list
@@ -202,6 +203,11 @@ module Series =
         let points = triples |> List.map (fun (col, row, _) -> col, row)
         let values = triples |> List.map (fun (_, _, v) -> v)
         create (Heatmap values) points
+
+    /// Daily calendar heatmap laid out into week columns (X) and Mon–Sun rows (Y = 0..6).
+    let calendarHeatmap (entries : (DateTime * float) list) =
+        let normalized = entries |> List.map (fun (date, value) -> date.Date, value)
+        create (CalendarHeatmap normalized) (CalendarLayout.pointsOf normalized)
 
     let withColorScale (colorScale : float -> Color) (series : Series) =
         { series with ColorScale = Some colorScale }
@@ -419,6 +425,11 @@ module Series =
             { series with
                 Kind = StockBar finiteBars
                 Points = finiteBars |> List.map (fun b -> b.X, b.Close) }
+        | CalendarHeatmap entries ->
+            let finiteEntries = entries |> List.filter (fun (_, value) -> Double.IsFinite value)
+            { series with
+                Kind = CalendarHeatmap finiteEntries
+                Points = CalendarLayout.pointsOf finiteEntries }
         | _ when List.forall id keep ->
             match series.Kind with
             | Violin values -> { series with Kind = Violin (values |> List.filter Double.IsFinite) }
@@ -496,6 +507,10 @@ module Series =
                 | _ -> 0.5
             (List.min xs - halfSpan xs, List.max xs + halfSpan xs),
             (List.min ys - halfSpan ys, List.max ys + halfSpan ys)
+        | CalendarHeatmap entries ->
+            match CalendarLayout.span entries with
+            | None -> (0.0, 1.0), (0.0, 1.0)
+            | Some calendar -> (-0.5, float calendar.WeekCount - 0.5), (-0.5, 6.5)
         | Band highs ->
             let xs, yLows = series.Points |> List.unzip
             (List.min xs, List.max xs), (List.min yLows, List.max highs)

@@ -29,42 +29,11 @@ let tasks =
 - Works with standard axis labels and tick formatting to show dates or day numbers.
 
 
-## REQ-30: Calendar Heatmap
-
-Day-of-week × week-of-year grid colored by value — the GitHub contribution graph pattern, useful for any daily time-series data.
-
-```fsharp
-// Input: (date, value) pairs — dates need not be contiguous
-Series.calendarHeatmap : (System.DateTime * float) list -> Series
-// SeriesKind: CalendarHeatmap
-// Auto-lays out into week columns (X) × day-of-week rows (Y = 0..6, Mon–Sun)
-// Missing days render as empty (no fill)
-
-let activity =
-    activityData
-    |> Series.calendarHeatmap
-    |> Graph.createWithSeries
-    |> Graph.withTitle "Daily Commit Activity"
-```
-
-**Acceptance criteria:**
-
-- Each day renders as a small square cell; cell size fills the canvas proportionally to the date span.
-- X axis shows month abbreviations at the first week of each month.
-- Y axis labels show day-of-week abbreviations (Mon–Sun).
-- Color scale: white (zero/minimum) → accent color (maximum), using the theme's heatmap color scale.
-- Color ramp rendered in right margin.
-- Cells with missing data rendered as the background color.
-
 ## Gap analysis backlog (2026-12-24)
 
 GraphVG has no formal release until this list is feature complete, so breaking API changes are fine.
 
 From comparing GraphVG with the demo galleries of Plotly.NET, Vega-Lite, Chart.js, Observable Plot, ECharts, Matplotlib, and ScottPlot. Listed in priority order within each group.
-
-### Bugs
-
-- **REQ-34: Log scales in subplots.** Panels always use linear scales and ignore `Graph.withXScale` / `withYScale`.
 
 ### Chart basics
 

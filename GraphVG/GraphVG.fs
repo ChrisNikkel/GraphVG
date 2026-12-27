@@ -83,7 +83,11 @@ module GraphVG =
         let size = graph.Width, graph.Height
         let padding = graphPadding graph
         let axes = [ graph.XAxis; graph.YAxis; graph.RightAxis ] |> List.choose id
-        let gridElements = axes |> List.collect (Axis.toGridElementsOnCanvas size graph.Theme)
+        let hasCalendarHeatmap =
+            graph.Series |> List.exists (fun series -> match series.Kind with | CalendarHeatmap _ -> true | _ -> false)
+        let gridElements =
+            if hasCalendarHeatmap then []
+            else axes |> List.collect (Axis.toGridElementsOnCanvas size graph.Theme)
         let axisElements = axes |> List.collect (Axis.toElementsOnCanvas size graph.Theme graph.LayoutSpacing)
         let toSvgCoord = Graph.toScaledSvgCoordinates graph
         let plotArea =
@@ -124,6 +128,68 @@ module GraphVG =
             let span = max (hi - lo) 1e-10
             lo - span * 0.1, hi + span * 0.1
 
+        let padLog logBase (lo, hi) =
+            let logLo = System.Math.Log lo
+            let logHi = System.Math.Log hi
+            let logSpan = max (logHi - logLo) (System.Math.Log logBase * 0.5)
+            System.Math.Exp(logLo - logSpan * 0.1), System.Math.Exp(logHi + logSpan * 0.1)
+
+        let pixelRangeFor graphScale (loPix, hiPix) =
+            let first, last =
+                match graphScale with
+                | Scale.Linear(_, r) -> r
+                | Scale.Log(_, r, _) -> r
+            if first <= last then loPix, hiPix else hiPix, loPix
+
+        let positiveXValues (series : Series) =
+            let extra =
+                match series.Kind with
+                | Dumbbell x2Values -> x2Values
+                | Candlestick bars | StockBar bars -> bars |> List.map (fun bar -> bar.X)
+                | _ -> []
+            (series.Points |> List.map fst) @ extra
+            |> List.filter (fun value -> System.Double.IsFinite value && value > 0.0)
+
+        let positiveYValues (series : Series) =
+            let extra =
+                match series.Kind with
+                | Band highs -> highs
+                | Candlestick bars | StockBar bars -> bars |> List.collect (fun bar -> [ bar.Low; bar.High ])
+                | _ -> []
+            (series.Points |> List.map snd) @ extra
+            |> List.filter (fun value -> System.Double.IsFinite value && value > 0.0)
+
+        let buildPanelScale graphScale pixelBounds rawBounds includeZero (positiveValues : unit -> float list) =
+            let pixelRange = pixelRangeFor graphScale pixelBounds
+            match graphScale with
+            | Scale.Linear _ ->
+                let domain =
+                    if includeZero then
+                        let lo = min 0.0 (fst rawBounds)
+                        let hi = max 0.0 (snd rawBounds)
+                        let span = max (hi - lo) 1e-10
+                        lo - span * 0.1, hi + span * 0.1
+                    else
+                        padded rawBounds
+                Scale.linear domain pixelRange
+            | Scale.Log(fallbackDomain, _, logBase) ->
+                let lo, hi =
+                    if fst rawBounds > 0.0 && snd rawBounds > 0.0 then rawBounds
+                    else
+                        match positiveValues () with
+                        | [] ->
+                            if fst fallbackDomain > 0.0 && snd fallbackDomain > 0.0 then fallbackDomain
+                            else 1.0, logBase
+                        | positives -> List.min positives, List.max positives
+                Scale.log (padLog logBase (lo, hi)) pixelRange logBase
+
+        let panelAxisPosition crossingScale (pixMin, pixMax) =
+            let target =
+                match crossingScale with
+                | Scale.Linear _ -> 0.0
+                | Scale.Log((lowest, _), _, _) -> lowest
+            Scale.apply crossingScale target |> clamp pixMin pixMax
+
         let includeZeroKind kind =
             match kind with
             | Bar | HorizontalBar | StackedBar | NormalizedStackedBar
@@ -148,21 +214,16 @@ module GraphVG =
                         let rMin = allBounds |> List.map (snd >> fst) |> List.fold min stackedMin
                         let rMax = allBounds |> List.map (snd >> snd) |> List.fold max stackedMax
 
-                        let xDomain = padded (domMin, domMax)
-                        let yDomain =
-                            if panelSeries |> List.exists (fun s -> includeZeroKind s.Kind) then
-                                let lo = min 0.0 rMin
-                                let hi = max 0.0 rMax
-                                let span = max (hi - lo) 1e-10
-                                lo - span * 0.1, hi + span * 0.1
-                            else
-                                padded (rMin, rMax)
+                        let xScale =
+                            buildPanelScale graph.XScale (xPixMin, xPixMax) (domMin, domMax) false
+                                (fun () -> panelSeries |> List.collect positiveXValues)
+                        let yScale =
+                            buildPanelScale graph.YScale (yPixMin, yPixMax) (rMin, rMax)
+                                (panelSeries |> List.exists (fun s -> includeZeroKind s.Kind))
+                                (fun () -> panelSeries |> List.collect positiveYValues)
 
-                        let xScale = Scale.linear xDomain (xPixMin, xPixMax)
-                        let yScale = Scale.linear yDomain (yPixMax, yPixMin)
-
-                        let xAxisY = Scale.apply yScale 0.0 |> clamp yPixMin yPixMax
-                        let yAxisX = Scale.apply xScale 0.0 |> clamp xPixMin xPixMax
+                        let xAxisY = panelAxisPosition yScale (yPixMin, yPixMax)
+                        let yAxisX = panelAxisPosition xScale (xPixMin, xPixMax)
                         let xAxis = Axis.create (HorizontalAt xAxisY) xScale |> Axis.hideOrigin
                         let yAxis = Axis.create (VerticalAt yAxisX) yScale |> Axis.hideOrigin
 

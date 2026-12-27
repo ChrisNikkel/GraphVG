@@ -4,6 +4,12 @@ All notable changes to GraphVG will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `CalendarHeatmap` series kind (`Series.calendarHeatmap`): daily calendar grid with week columns, Mon–Sun rows, month abbreviations on the X axis, a right-margin color ramp, and missing days filled with the background color
+
+### Fixed
+- Subplots (`SubplotLayout.Grid`) now honor logarithmic scales set via `Graph.withXScale` and `Graph.withYScale`, fitting each panel's positive data in log space instead of forcing linear scales
+
 ## [0.2.0] - 2026-12-24
 
 ### Security

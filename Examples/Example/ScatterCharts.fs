@@ -105,3 +105,22 @@ let heatmapGraph =
               |> Axis.withRoundTicks 7
               |> Axis.withTickFormat (fun d -> [| "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat"; "Sun" |].[int d])
               |> Axis.hideBoundsTick))
+
+// Fictional daily commit activity over a full year, with a few quiet vacation weeks left missing.
+let calendarHeatmapGraph =
+    let rng = Random(7)
+    let firstDay = DateTime(2025, 1, 1)
+    let activity =
+        [ for offset in 0 .. 364 do
+            let day = firstDay.AddDays(float offset)
+            let isVacation = (offset >= 185 && offset <= 195) || (offset >= 355 && offset <= 360)
+            if not isVacation then
+                let isWeekend = day.DayOfWeek = DayOfWeek.Saturday || day.DayOfWeek = DayOfWeek.Sunday
+                let baseCommits = if isWeekend then rng.Next(0, 4) else rng.Next(1, 14)
+                let sprintBoost = if offset % 28 < 5 && not isWeekend then rng.Next(3, 8) else 0
+                yield day, float (baseCommits + sprintBoost) ]
+    activity
+    |> Series.calendarHeatmap
+    |> Graph.createWithSeries
+    |> Graph.withTheme Theme.light
+    |> Graph.withTitle "Daily Commit Activity (2025)"

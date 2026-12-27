@@ -28,3 +28,20 @@ let mixedTypesGraph =
     |> Graph.withLayout (Grid(1, 3))
     |> Graph.withTheme Theme.dark
     |> Graph.withTitle "Scatter / Bar / Line — Side by Side"
+
+// Fictional 1×2 small multiples with a logarithmic Y axis — latency growth across scales.
+let logScaleSubplotsGraph =
+    let requests = [ 1.0; 2.0; 3.0; 4.0; 5.0 ]
+    let cache = List.map2 (fun x y -> x, y) requests [ 2.0; 8.0; 32.0; 128.0; 512.0 ]
+    let storage = List.map2 (fun x y -> x, y) requests [ 15.0; 90.0; 600.0; 4200.0; 30000.0 ]
+    let series =
+        [
+            Series.line cache |> Series.withLabel "Cache (ms)" |> Series.withPanel 0 0
+            Series.line storage |> Series.withLabel "Storage (ms)" |> Series.withPanel 0 1
+        ]
+    Graph.create series (1.0, 5.0) (1.0, 50000.0)
+    |> Graph.withYScale (Scale.log (1.0, 50000.0) (CommonMath.canvasSize, 0.0) 10.0)
+    |> Graph.withLayout (Grid(1, 2))
+    |> Graph.withTheme Theme.light
+    |> Graph.withLegend (Legend.create LegendBottom)
+    |> Graph.withTitle "Response Latency — Logarithmic Y Subplots"

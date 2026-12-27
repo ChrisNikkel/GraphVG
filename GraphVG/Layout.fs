@@ -119,7 +119,7 @@ module internal Layout =
         graph.Series
         |> List.filter (fun s ->
             match s.Kind with
-            | Heatmap _ | Hexbin _ -> true
+            | Heatmap _ | Hexbin _ | CalendarHeatmap _ -> true
             | _ -> false)
 
     let private formatRampValue (v : float) =
@@ -131,6 +131,10 @@ module internal Layout =
     let private rampMinMax (series : Series) =
         match series.Kind with
         | Heatmap values ->
+            if List.isEmpty values then 0.0, 1.0
+            else List.min values, List.max values
+        | CalendarHeatmap entries ->
+            let values = entries |> List.map snd |> List.filter System.Double.IsFinite
             if List.isEmpty values then 0.0, 1.0
             else List.min values, List.max values
         | Hexbin radius ->
