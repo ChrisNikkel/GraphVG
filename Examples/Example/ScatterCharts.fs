@@ -44,7 +44,7 @@ let bubbleChartGraph =
         |> Series.withLabel "Africa"
 
     Graph.create [ americas; europe; asia; africa ] (0.0, 85.0) (50.0, 90.0)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "GDP per Capita vs Life Expectancy"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withLegend (Legend.create LegendRight)
@@ -65,7 +65,7 @@ let tooltipScatterGraph =
     |> Series.withLabel "Sensor A"
     |> Series.withPointRadius 5.0
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Temperature vs Pressure (hover for values)"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -93,7 +93,7 @@ let heatmapGraph =
                 activityWeight hour * weekendFactor day * (200.0 + rng.NextDouble() * 300.0) ]
     Series.heatmap cells
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Weekly Step Counts by Hour"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -122,5 +122,5 @@ let calendarHeatmapGraph =
     activity
     |> Series.calendarHeatmap
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Daily Commit Activity (2025)"

@@ -13,7 +13,7 @@ let tutoringGraph =
     ]
     |> Series.withLabel "Pass rate (%)"
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Pass Rates Before and After Tutoring"
 
 // Fictional average commute time (minutes) — morning vs evening peak by city district.
@@ -28,5 +28,5 @@ let commuteGraph =
     ]
     |> Series.withLabel "Commute (min)"
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Morning vs Evening Commute by District"

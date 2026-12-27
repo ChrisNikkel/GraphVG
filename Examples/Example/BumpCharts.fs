@@ -17,7 +17,7 @@ let salesRankGraph =
             |> Series.withLabel label
             |> Series.withPointRadius (CommonMath.canvasSize * 0.008))
     Graph.create series (0.5, 5.5) (0.5, 5.5)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Regional Sales Rankings by Quarter"
     |> Graph.withLegend (Legend.create LegendRight)
 
@@ -37,6 +37,6 @@ let langRankGraph =
             |> Series.withPointRadius (CommonMath.canvasSize * 0.008)
             |> Series.withStrokeWidth (CommonMath.canvasSize * 0.003))
     Graph.create series (2018.5, 2024.5) (0.5, 5.5)
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Fictional Language Popularity Rankings 2019–2024"
     |> Graph.withLegend (Legend.create LegendRight)

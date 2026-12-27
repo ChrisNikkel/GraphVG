@@ -563,6 +563,60 @@ let examples =
 
         // Themes
         {
+            FileName = "theme-editorial.html"
+            Title = "Theme: Editorial"
+            Description = "Clean data-journalism light palette — crisp white canvas, subtle cool plot tint, refined slate axes, and 8 balanced colors. Default for Chart.*."
+            Category = Themes
+            SourceFile = "RetroCharts.fs"
+            BindingName = "editorialGraph"
+            Chart = StandardGraph RetroCharts.editorialGraph
+        }
+        {
+            FileName = "theme-midnight.html"
+            Title = "Theme: Midnight"
+            Description = "Modern deep-slate dark theme — obsidian background with elevated plot panel and 8 luminous, balanced accents."
+            Category = Themes
+            SourceFile = "RetroCharts.fs"
+            BindingName = "midnightGraph"
+            Chart = StandardGraph RetroCharts.midnightGraph
+        }
+        {
+            FileName = "theme-warm-paper.html"
+            Title = "Theme: Warm Paper"
+            Description = "Archival ivory canvas with espresso ink and an earthy print palette inspired by editorial publications."
+            Category = Themes
+            SourceFile = "RetroCharts.fs"
+            BindingName = "warmPaperGraph"
+            Chart = StandardGraph RetroCharts.warmPaperGraph
+        }
+        {
+            FileName = "theme-nord.html"
+            Title = "Theme: Nord"
+            Description = "Arctic Polar Night dark canvas paired with authentic Nord Frost and Aurora series colors."
+            Category = Themes
+            SourceFile = "RetroCharts.fs"
+            BindingName = "nordGraph"
+            Chart = StandardGraph RetroCharts.nordGraph
+        }
+        {
+            FileName = "theme-okabe-ito.html"
+            Title = "Theme: Okabe-Ito"
+            Description = "Scientifically validated colorblind-safe light palette designed to remain distinct under common color-vision deficiencies."
+            Category = Themes
+            SourceFile = "RetroCharts.fs"
+            BindingName = "okabeItoGraph"
+            Chart = StandardGraph RetroCharts.okabeItoGraph
+        }
+        {
+            FileName = "theme-rose-pine.html"
+            Title = "Theme: Rosé Pine"
+            Description = "Soft twilight plum-charcoal dark canvas paired with foam, rose, gold, and iris accents."
+            Category = Themes
+            SourceFile = "RetroCharts.fs"
+            BindingName = "rosePineGraph"
+            Chart = StandardGraph RetroCharts.rosePineGraph
+        }
+        {
             FileName = "theme-gameboy-green.html"
             Title = "Theme: Game Boy Green"
             Description = "The original DMG-001 four-shade green palette — darkest background with the two brightest greens cycling through series."

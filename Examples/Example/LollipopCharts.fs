@@ -9,7 +9,7 @@ let satisfactionGraph =
     |> Series.withLabel "Score"
     |> Graph.createWithSeries
     |> Graph.withXCategories [ "Billing"; "Sales"; "Support"; "Shipping"; "Returns"; "Repairs" ]
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Customer Satisfaction by Department"
 
 // Fictional average monthly rainfall — horizontal lollipop variant.
@@ -19,7 +19,7 @@ let rainfallGraph =
     |> Series.withLabel "Rainfall (mm)"
     |> Graph.createWithSeries
     |> Graph.withYCategories [ "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep"; "Oct"; "Nov"; "Dec" ]
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Average Monthly Rainfall"
 
 // Two overlaid lollipop series — prior year vs current year scores.
@@ -32,6 +32,6 @@ let comparisonGraph =
         Series.lollipop [ 1.0, 85.0; 2.0, 79.0; 3.0, 90.0; 4.0, 83.0; 5.0, 76.0 ]
         |> Series.withLabel "2024"
     Graph.create [ prior; current ] (0.5, 5.5) (0.0, 100.0)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Scores 2023 vs 2024"
     |> Graph.withLegend (Legend.create LegendTop)

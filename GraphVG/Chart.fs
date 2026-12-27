@@ -22,68 +22,68 @@ module Chart =
     let ofGraph (graph : Graph) =
         GraphChart graph
 
-    /// Builds a GraphChart from one or more series using Theme.light and auto-legend when 2+ series are labeled.
+    /// Builds a GraphChart from one or more series using Theme.editorial and auto-legend when 2+ series are labeled.
     let ofSeries (seriesList : Series list) =
         match seriesList with
         | [] ->
             Graph.create [] (0.0, 1.0) (0.0, 1.0)
-            |> Graph.withTheme Theme.light
+            |> Graph.withTheme Theme.editorial
             |> GraphChart
         | first :: rest ->
             rest
             |> List.fold (fun graph series -> Graph.addSeries series graph) (Graph.createWithSeries first)
-            |> Graph.withTheme Theme.light
+            |> Graph.withTheme Theme.editorial
             |> applyDefaultLegend
             |> GraphChart
 
-    /// Creates a line chart from (x, y) points with Theme.light.
+    /// Creates a line chart from (x, y) points with Theme.editorial.
     let line (points : (float * float) list) =
         ofSeries [ Series.line points ]
 
-    /// Creates a scatter chart from (x, y) points with Theme.light.
+    /// Creates a scatter chart from (x, y) points with Theme.editorial.
     let scatter (points : (float * float) list) =
         ofSeries [ Series.scatter points ]
 
-    /// Creates an area chart from (x, y) points with Theme.light.
+    /// Creates an area chart from (x, y) points with Theme.editorial.
     let area (points : (float * float) list) =
         ofSeries [ Series.area points ]
 
-    /// Creates a vertical bar chart with named X categories and Theme.light.
+    /// Creates a vertical bar chart with named X categories and Theme.editorial.
     let bar (categories : string list) (values : float list) =
         Series.byCategory values
         |> Series.bar
         |> Graph.createWithSeries
         |> Graph.withXCategories categories
-        |> Graph.withTheme Theme.light
+        |> Graph.withTheme Theme.editorial
         |> GraphChart
 
-    /// Creates a horizontal bar chart with named Y categories (top to bottom) and Theme.light.
+    /// Creates a horizontal bar chart with named Y categories (top to bottom) and Theme.editorial.
     let horizontalBar (categories : string list) (values : float list) =
         Series.byRow values
         |> Series.horizontalBar
         |> Graph.createWithSeries
         |> Graph.withYCategories categories
-        |> Graph.withTheme Theme.light
+        |> Graph.withTheme Theme.editorial
         |> GraphChart
 
-    /// Creates an auto-binned histogram from raw float values with Theme.light.
+    /// Creates an auto-binned histogram from raw float values with Theme.editorial.
     let histogram (values : float list) =
         ofSeries [ Series.histogram values ]
 
-    /// Creates a pie chart from (label, value) slices with Theme.light.
+    /// Creates a pie chart from (label, value) slices with Theme.editorial.
     let pie (slices : (string * float) list) =
         PieChart.create slices
-        |> PieChart.withTheme Theme.light
+        |> PieChart.withTheme Theme.editorial
         |> Pie
 
-    /// Creates a donut chart from (label, value) slices with Theme.light.
+    /// Creates a donut chart from (label, value) slices with Theme.editorial.
     let donut (slices : (string * float) list) =
         PieChart.create slices
         |> PieChart.withInnerRadius 0.55
-        |> PieChart.withTheme Theme.light
+        |> PieChart.withTheme Theme.editorial
         |> Pie
 
-    /// Creates a radar chart from shared axis names and (seriesName, values) pairs with Theme.light.
+    /// Creates a radar chart from shared axis names and (seriesName, values) pairs with Theme.editorial.
     let radar (axes : string list) (namedSeries : (string * float list) list) =
         let points =
             namedSeries
@@ -93,12 +93,12 @@ module Chart =
                     Values = values
                 })
         let labels = namedSeries |> List.map fst
-        let baseChart = RadarChart.create points |> RadarChart.withTheme Theme.light
+        let baseChart = RadarChart.create points |> RadarChart.withTheme Theme.editorial
         if labels |> List.exists (fun label -> not (String.IsNullOrEmpty label)) then
             baseChart |> RadarChart.withLabels labels |> Radar
         else Radar baseChart
 
-    /// Creates a slope chart comparing left and right values with Theme.light.
+    /// Creates a slope chart comparing left and right values with Theme.editorial.
     let slope (leftLabel : string) (rightLabel : string) (items : (string * float * float) list) =
         let slopeItems =
             items
@@ -111,7 +111,7 @@ module Chart =
         SlopeChart.create slopeItems
         |> SlopeChart.withLeftLabel leftLabel
         |> SlopeChart.withRightLabel rightLabel
-        |> SlopeChart.withTheme Theme.light
+        |> SlopeChart.withTheme Theme.editorial
         |> Slope
 
     /// Sets the visible chart title (and SVG accessibility title unless overridden).

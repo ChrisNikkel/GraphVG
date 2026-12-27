@@ -20,7 +20,7 @@ let private seismicPoints =
 let densityGraph =
     Series.hexbin 0.3 seismicPoints
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Fictional Seismic Event Density"
 
 // Fictional particle collision scatter — two overlapping gaussian sources.
@@ -38,5 +38,5 @@ let private collisionPoints =
 let collisionGraph =
     Series.hexbin 0.25 collisionPoints
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Fictional Particle Collision Density"

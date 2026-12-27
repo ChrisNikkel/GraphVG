@@ -14,7 +14,7 @@ let satisfactionGraph =
     ]
     |> SlopeChart.withLeftLabel "Before"
     |> SlopeChart.withRightLabel "After"
-    |> SlopeChart.withTheme Theme.light
+    |> SlopeChart.withTheme Theme.editorial
     |> SlopeChart.withTitle "Employee Satisfaction Before and After Initiative"
 
 // Fictional country rankings by renewable energy share — 2015 vs 2024.
@@ -30,5 +30,5 @@ let energyRankGraph =
     ]
     |> SlopeChart.withLeftLabel "2015"
     |> SlopeChart.withRightLabel "2024"
-    |> SlopeChart.withTheme Theme.dark
+    |> SlopeChart.withTheme Theme.midnight
     |> SlopeChart.withTitle "Renewable Energy Share (%) — 2015 vs 2024"

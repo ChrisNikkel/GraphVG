@@ -37,6 +37,12 @@ let private baseGraph theme title =
               |> Axis.withTicks 7
               |> Axis.withLabel "Visitors (k)"))
 
+let editorialGraph = baseGraph Theme.editorial "Editorial (Default Light)"
+let midnightGraph = baseGraph Theme.midnight "Midnight (Default Dark)"
+let warmPaperGraph = baseGraph Theme.warmPaper "Warm Paper"
+let nordGraph = baseGraph Theme.nord "Nord"
+let okabeItoGraph = baseGraph Theme.okabeIto "Okabe-Ito (Colorblind-Safe)"
+let rosePineGraph = baseGraph Theme.rosePine "Rosé Pine"
 let gameboyGreenGraph = baseGraph Theme.gameboyGreen "Game Boy Green"
 let crispyCommodoreGraph = baseGraph Theme.crispyCommodore "Crispy Commodore"
 let tiHueGraph = baseGraph Theme.tiHue "TI Hue"

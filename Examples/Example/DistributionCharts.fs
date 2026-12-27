@@ -16,7 +16,7 @@ let histogramGraph =
     Series.histogram values
     |> Series.withLabel "Count"
     |> Graph.createWithSeries
-    |> Graph.withTheme (Theme.light |> Theme.withPlotBackground (Color.ofName AliceBlue))
+    |> Graph.withTheme (Theme.editorial |> Theme.withPlotBackground (Color.ofName AliceBlue))
     |> Graph.withTitle "Histogram"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
 
@@ -39,7 +39,7 @@ let violinPlotGraph =
         | 3.0 -> "C"
         | _ -> ""
     Graph.create [ groupA; groupB; groupC ] (0.0, 4.0) (0.0, 13.0)
-    |> Graph.withTheme (Theme.light |> Theme.withPens [ Pen.steelBlue; Pen.tomato; Pen.seaGreen ])
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Violin Plot"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -66,7 +66,7 @@ let boxPlotGraph =
         | 3.0 -> "C"
         | _ -> ""
     Graph.create [ groupA; groupB; groupC ] (0.0, 4.0) (0.0, 12.0)
-    |> Graph.withTheme (Theme.light |> Theme.withPens [ Pen.steelBlue; Pen.tomato; Pen.seaGreen ])
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Box Plot"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (

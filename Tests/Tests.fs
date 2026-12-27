@@ -334,6 +334,22 @@ module ThemePresetTests =
         Assert.True(Theme.highContrast.Pens.Length >= 6)
 
     [<Fact>]
+    let ``modern presets resolve cleanly and provide rich palettes`` () =
+        let modernPresets =
+            [
+                Editorial, Theme.editorial
+                Midnight, Theme.midnight
+                WarmPaper, Theme.warmPaper
+                Nord, Theme.nord
+                OkabeIto, Theme.okabeIto
+                RosePine, Theme.rosePine
+            ]
+        for preset, expected in modernPresets do
+            Assert.Equal(expected, Theme.preset preset)
+            Assert.True(expected.Pens.Length >= 6)
+            Assert.True(expected.GridPen.IsSome)
+
+    [<Fact>]
     let ``withDefaultTheme applies theme to graph`` () =
         let pts = [ 0.0, 0.0; 1.0, 1.0 ]
         let graph =
@@ -4481,7 +4497,7 @@ module ChartFacadeTests =
     open System.Xml.Linq
 
     [<Fact>]
-    let ``Chart constructors default to Theme.light and render valid SVG and HTML`` () =
+    let ``Chart constructors default to Theme.editorial and render valid SVG and HTML`` () =
         let charts =
             [
                 Chart.line [ 0.0, 1.0; 1.0, 3.0; 2.0, 2.0 ]

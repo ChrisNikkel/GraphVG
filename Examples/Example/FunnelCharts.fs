@@ -12,7 +12,7 @@ let conversionFunnelGraph =
         "Purchase",           310.0
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "E-Commerce Conversion Funnel"
 
 // Fictional SaaS sales pipeline with six qualification stages.
@@ -26,5 +26,5 @@ let salesPipelineGraph =
         "Closed Won",         68.0
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Sales Pipeline — Q2"

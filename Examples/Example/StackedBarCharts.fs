@@ -17,7 +17,7 @@ let revenueGraph =
     |> Graph.addSeries services
     |> Graph.addSeries hardware
     |> Graph.withXCategories [ "Q1"; "Q2"; "Q3"; "Q4" ]
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Quarterly Revenue by Product Line"
     |> Graph.withLegend (Legend.create LegendTop)
 
@@ -36,7 +36,7 @@ let energyMixGraph =
     |> Graph.addSeries nuclear
     |> Graph.addSeries renewable
     |> Graph.withXCategories [ "Arden"; "Belmora"; "Corvia"; "Dalmar"; "Estara" ]
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Energy Mix by Country (% share)"
     |> Graph.withLegend (Legend.create LegendTop)
 
@@ -68,7 +68,7 @@ let divergingSurveyGraph =
     |> Graph.addSeries agree
     |> Graph.addSeries stronglyAgree
     |> Graph.withYCategories [ "Tooling"; "Mentorship"; "Meetings"; "Work-Life" ]
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Team Survey Sentiment (%)"
     |> Graph.withDescription "Diverging horizontal stacked bar chart of fictional team survey sentiment across four categories."
     |> Graph.withLegend (Legend.create LegendTop)
@@ -94,6 +94,6 @@ let horizontalChannelGraph =
     |> Graph.addSeries chat
     |> Graph.addSeries phone
     |> Graph.withYCategories [ "North"; "South"; "East"; "West" ]
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Support Tickets by Region and Channel"
     |> Graph.withLegend (Legend.create LegendTop)

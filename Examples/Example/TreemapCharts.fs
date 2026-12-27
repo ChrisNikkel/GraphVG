@@ -12,7 +12,7 @@ let portfolioGraph =
         "Cash",         5.0
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Portfolio Allocation"
 
 // Fictional federal budget breakdown by department.
@@ -27,5 +27,5 @@ let budgetGraph =
         "Other",           9.0
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Federal Budget by Department"

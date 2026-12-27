@@ -22,7 +22,7 @@ let barChartGraph =
     let xScale = Scale.linear (0.5, 4.5) (0.0, CommonMath.canvasSize)
     let yScale = Scale.linear (0.0, 90.0) (CommonMath.canvasSize, 0.0)
     Graph.create allSeries (0.5, 4.5) (0.0, 90.0)
-    |> Graph.withTheme (Theme.light |> Theme.withPens [ Pen.steelBlue; Pen.coral; Pen.mediumSeaGreen ])
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Quarterly Revenue by Product"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -52,7 +52,7 @@ let waterfallGraph =
     |> Graph.createWithSeries
     |> Graph.withXScale xScale
     |> Graph.withYScale yScale
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Annual Cash Flow Bridge"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -76,7 +76,7 @@ let parallelSetsGraph =
           [ "Direct";   "Mobile";  "Abandoned" ], 175.0 ]
     Series.parallelSets [ "Source"; "Device"; "Outcome" ] flows
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Retail Traffic: Source, Device, Outcome"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
 
@@ -88,7 +88,7 @@ let pieChartGraph =
     |> Series.withSliceLabels labels
     |> Series.withLabel "Energy Mix"
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Global Electricity Generation 2023"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
 
@@ -104,7 +104,7 @@ let horizontalBarGraph =
     let xScale = Scale.linear (0.0, 2.2) (0.0, CommonMath.canvasSize)
     let yScale = Scale.linear (0.5, 7.5) (CommonMath.canvasSize, 0.0)
     Graph.create [ series ] (0.0, 2.2) (0.5, 7.5)
-    |> Graph.withTheme (Theme.light |> Theme.withPens [ Pen.cornflowerBlue ])
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Daily Screen Time by Category"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (

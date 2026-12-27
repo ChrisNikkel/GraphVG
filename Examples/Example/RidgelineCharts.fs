@@ -23,7 +23,7 @@ let responseTimeGraph =
         |> List.map (fun (label, y, values) ->
             Series.ridgeLine y values |> Series.withLabel label)
     Graph.create series (10.0, 160.0) (0.5, 5.9)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Response Time Distribution by Region"
 
 // Fictional exam score distributions across five cohorts — dark theme.
@@ -47,5 +47,5 @@ let examScoreGraph =
         |> List.map (fun (label, y, values) ->
             Series.ridgeLine y values |> Series.withLabel label)
     Graph.create series (20.0, 100.0) (0.5, 5.9)
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Exam Score Distribution by Cohort"

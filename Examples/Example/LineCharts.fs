@@ -27,7 +27,7 @@ let centeredAxesGraph =
     let xScale = Scale.linear (-1.2, 1.2) (0.0, CommonMath.canvasSize)
     let yScale = Scale.linear (-1.2, 1.2) (CommonMath.canvasSize, 0.0)
     Graph.create [ unitCircle; lissajous ] (-1.2, 1.2) (-1.2, 1.2)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Centered Axes"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -62,7 +62,7 @@ let axisStylesGraph =
         |> List.tryPick (fun (tickValue, label) -> if CommonMath.isNear tickValue value then Some label else None)
         |> Option.defaultValue ""
     let themed =
-        Theme.light
+        Theme.editorial
         |> Theme.withPlotBackground (Color.ofName HoneyDew)
         |> Theme.withPens [ Pen.seaGreen; Pen.tomato; Pen.steelBlue ]
         |> Theme.withGridPen (Pen.lightGray |> Pen.withOpacity 0.35)
@@ -101,7 +101,7 @@ let styledSeriesGraph =
         |> Series.withLabel "Samples"
         |> Series.withPointRadius 8.0
     let themed =
-        Theme.light
+        Theme.editorial
         |> Theme.withPlotBackground (Color.ofName FloralWhite)
         |> Theme.withPens [ Pen.steelBlue; Pen.tomato; Pen.darkGoldenRod ]
     Graph.create [ areaBand; trendLine; highlights ] (0.0, 10.0) (0.0, 5.5)
@@ -137,7 +137,7 @@ let stepLineGraph =
     let xScale = Scale.linear (0.0, 24.0) (0.0, CommonMath.canvasSize)
     let yScale = Scale.linear (0.0, 0.28) (CommonMath.canvasSize, 0.0)
     Graph.create [ after; before; mid ] (0.0, 24.0) (0.0, 0.28)
-    |> Graph.withTheme (Theme.light |> Theme.withPens [ Pen.steelBlue; Pen.tomato; Pen.seaGreen ])
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Step Line"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -168,7 +168,7 @@ let bandGraph =
         |> List.tryPick (fun (v, l) -> if CommonMath.isNear v value then Some l else None)
         |> Option.defaultValue ""
     Graph.create [ uncertainty; meanLine ] (1.0, 12.0) (-5.0, 30.0)
-    |> Graph.withTheme (Theme.light |> Theme.withPens [ Pen.steelBlue; Pen.steelBlue ])
+    |> Graph.withTheme (Theme.editorial |> Theme.withPens [ Theme.editorial.Pens.[0]; Theme.editorial.Pens.[0] ])
     |> Graph.withTitle "Confidence Band"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -217,7 +217,7 @@ let dailyOrdersGraph =
     |> Series.withStrokeWidth 2.0
     |> Graph.createWithSeries
     |> Graph.withXDates
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Daily Orders, First Half of 2025"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withSize 1400.0 700.0

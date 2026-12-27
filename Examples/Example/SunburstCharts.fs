@@ -19,7 +19,7 @@ let headcountGraph =
         { Label = "Content";     Value = 8.0;  Parent = Some "Marketing" }
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Company Headcount by Department"
 
 // Fictional energy production mix by source category and technology (dark theme).
@@ -36,5 +36,5 @@ let energyGraph =
         { Label = "Nuclear";   Value = 20.0; Parent = None }
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Energy Production by Source"

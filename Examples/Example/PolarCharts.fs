@@ -20,7 +20,7 @@ let radarChartGraph =
         }
 
     RadarChart.create [ teamAlpha; teamBeta ]
-    |> RadarChart.withTheme Theme.light
+    |> RadarChart.withTheme Theme.editorial
     |> RadarChart.withTitle "Athletic Combine — Team Alpha vs Team Beta"
     |> RadarChart.withLabels [ "Team Alpha"; "Team Beta" ]
     |> RadarChart.withRingCount 5
@@ -35,7 +35,7 @@ let pieChartGraph =
         "West",   5.1
         "Central",1.9
     ]
-    |> PieChart.withTheme Theme.light
+    |> PieChart.withTheme Theme.editorial
     |> PieChart.withTitle "Q1 Regional Sales (Fictional)"
 
 let donutChartGraph =
@@ -47,5 +47,5 @@ let donutChartGraph =
         "Central",1.9
     ]
     |> PieChart.withInnerRadius 0.55
-    |> PieChart.withTheme Theme.light
+    |> PieChart.withTheme Theme.editorial
     |> PieChart.withTitle "Q1 Regional Sales — Donut (Fictional)"

@@ -15,7 +15,7 @@ let trigGraph =
     let sinSeries = expr "sin(x)" |> Plot.toSeries domain 400 |> Series.withLabel "sin(x)"
     let cosSeries = expr "cos(x)" |> Plot.toSeries domain 400 |> Series.withLabel "cos(x)"
     Graph.create [ sinSeries; cosSeries ] domain (-1.3, 1.3)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "sin(x) and cos(x)"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -29,7 +29,7 @@ let tanGraph =
     let range = Plot.autoRange domain tanExpr
     let series = tanExpr |> Plot.toSeries domain 600 |> Series.withLabel "tan(x)"
     Graph.create [ series ] domain range
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "tan(x) with asymptote breaks"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (
@@ -44,7 +44,7 @@ let gaussianGraph =
     let gSeries = gaussExpr |> Plot.toSeries domain 400 |> Series.withLabel "exp(-x²)"
     let dSeries = derivExpr |> Plot.toSeries domain 400 |> Series.withLabel "d/dx exp(-x²)"
     Graph.create [ gSeries; dSeries ] domain (-1.0, 1.2)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Gaussian and its derivative"
     |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
     |> Graph.withAxes (

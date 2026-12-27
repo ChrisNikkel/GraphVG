@@ -31,7 +31,7 @@ let kpiGraph =
           ] }
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Q3 KPI Dashboard"
 
 // Fictional manufacturing quality metrics — dark theme variant.
@@ -71,5 +71,5 @@ let manufacturingGraph =
           ] }
     ]
     |> Graph.createWithSeries
-    |> Graph.withTheme Theme.dark
+    |> Graph.withTheme Theme.midnight
     |> Graph.withTitle "Manufacturing Quality Metrics"

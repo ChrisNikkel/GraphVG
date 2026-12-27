@@ -39,7 +39,7 @@ dotnet add package GraphVG
 <tr><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/calendar-heatmap.html"><img src="docs/examples/calendar-heatmap.svg" width="280" alt="Calendar Heatmap" /></a><br /><b>Calendar Heatmap</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/plot-gaussian.html"><img src="docs/examples/plot-gaussian.svg" width="280" alt="Gaussian + Derivative" /></a><br /><b>Gaussian + Derivative</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/radar-chart.html"><img src="docs/examples/radar-chart.svg" width="280" alt="Radar Chart" /></a><br /><b>Radar Chart</b></td></tr>
 </table>
 
-<p align="center"><a href="https://chrisnikkel.github.io/GraphVG/"><b>Browse all 65 interactive examples →</b></a> · <a href="https://github.com/ChrisNikkel/GraphVG/wiki"><b>Wiki &amp; API Docs</b></a></p>
+<p align="center"><a href="https://chrisnikkel.github.io/GraphVG/"><b>Browse all 71 interactive examples →</b></a> · <a href="https://github.com/ChrisNikkel/GraphVG/wiki"><b>Wiki &amp; API Docs</b></a></p>
 <!-- GALLERY:END -->
 
 ## Examples
@@ -95,7 +95,7 @@ Simple start:
 ```fsharp
 let html =
     Graph.create [ unitCircle; lissajous ] (-1.2, 1.2) (-1.2, 1.2)
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> GraphVG.toHtml
 ```
 

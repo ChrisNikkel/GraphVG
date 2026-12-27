@@ -3,6 +3,12 @@ namespace GraphVG
 open SharpVG
 
 type ThemePreset =
+    | Editorial
+    | Midnight
+    | WarmPaper
+    | Nord
+    | OkabeIto
+    | RosePine
     | Light
     | Dark
     | HighContrast
@@ -195,8 +201,198 @@ module Theme =
             DownColor = nesRed
         }
 
+    // Clean editorial light theme — crisp white canvas, subtle cool plot tint, balanced 8-color palette
+    let editorial =
+        let cobalt = Color.ofValues (37uy, 99uy, 235uy)       // #2563EB
+        let crimson = Color.ofValues (225uy, 29uy, 72uy)      // #E11D48
+        let teal = Color.ofValues (13uy, 148uy, 136uy)        // #0D9488
+        let amber = Color.ofValues (217uy, 119uy, 6uy)        // #D97706
+        let violet = Color.ofValues (124uy, 58uy, 237uy)      // #7C3AED
+        let emerald = Color.ofValues (5uy, 150uy, 105uy)      // #059669
+        let orange = Color.ofValues (234uy, 88uy, 12uy)       // #EA580C
+        let slate = Color.ofValues (71uy, 85uy, 105uy)        // #475569
+        let axisColor = Color.ofValues (51uy, 65uy, 85uy)     // #334155
+        let gridColor = Color.ofValues (203uy, 213uy, 225uy)  // #CBD5E1
+        {
+            Background = Color.ofValues (255uy, 255uy, 255uy)
+            PlotBackground = Some (Color.ofValues (250uy, 251uy, 253uy))
+            Pens =
+                [
+                    Pen.create cobalt
+                    Pen.create crimson
+                    Pen.create teal
+                    Pen.create amber
+                    Pen.create violet
+                    Pen.create emerald
+                    Pen.create orange
+                    Pen.create slate
+                ]
+            AxisPen = Pen.create axisColor
+            GridPen = Some (Pen.create gridColor |> Pen.withOpacity 0.55)
+            UpColor = emerald
+            DownColor = crimson
+        }
+
+    // Modern deep-slate dark theme — rich obsidian background with luminous, balanced accents
+    let midnight =
+        let sky = Color.ofValues (56uy, 189uy, 248uy)         // #38BDF8
+        let rose = Color.ofValues (251uy, 113uy, 133uy)       // #FB7185
+        let mint = Color.ofValues (52uy, 211uy, 153uy)        // #34D399
+        let gold = Color.ofValues (251uy, 191uy, 36uy)        // #FBBF24
+        let lavender = Color.ofValues (167uy, 139uy, 250uy)   // #A78BFA
+        let aqua = Color.ofValues (45uy, 212uy, 191uy)        // #2DD4BF
+        let tangerine = Color.ofValues (251uy, 146uy, 60uy)   // #FB923C
+        let pink = Color.ofValues (244uy, 114uy, 182uy)       // #F472B6
+        let axisColor = Color.ofValues (203uy, 213uy, 225uy)  // #CBD5E1
+        let gridColor = Color.ofValues (51uy, 65uy, 85uy)     // #334155
+        {
+            Background = Color.ofValues (15uy, 23uy, 42uy)
+            PlotBackground = Some (Color.ofValues (22uy, 32uy, 51uy))
+            Pens =
+                [
+                    Pen.create sky
+                    Pen.create rose
+                    Pen.create mint
+                    Pen.create gold
+                    Pen.create lavender
+                    Pen.create aqua
+                    Pen.create tangerine
+                    Pen.create pink
+                ]
+            AxisPen = Pen.create axisColor
+            GridPen = Some (Pen.create gridColor |> Pen.withOpacity 0.65)
+            UpColor = mint
+            DownColor = rose
+        }
+
+    // Warm archival paper theme — ivory canvas, espresso ink, earthy editorial print palette
+    let warmPaper =
+        let pine = Color.ofValues (13uy, 92uy, 99uy)          // #0D5C63
+        let terracotta = Color.ofValues (200uy, 85uy, 61uy)   // #C8553D
+        let ochre = Color.ofValues (212uy, 154uy, 42uy)       // #D49A2A
+        let indigo = Color.ofValues (58uy, 110uy, 165uy)      // #3A6EA5
+        let sage = Color.ofValues (107uy, 143uy, 78uy)        // #6B8F4E
+        let plum = Color.ofValues (140uy, 74uy, 107uy)        // #8C4A6B
+        let sienna = Color.ofValues (184uy, 111uy, 59uy)      // #B86F3B
+        let stone = Color.ofValues (110uy, 106uy, 99uy)       // #6E6A63
+        let axisColor = Color.ofValues (61uy, 53uy, 46uy)     // #3D352E
+        let gridColor = Color.ofValues (214uy, 206uy, 194uy)  // #D6CEC2
+        {
+            Background = Color.ofValues (250uy, 247uy, 242uy)
+            PlotBackground = Some (Color.ofValues (255uy, 253uy, 249uy))
+            Pens =
+                [
+                    Pen.create pine
+                    Pen.create terracotta
+                    Pen.create ochre
+                    Pen.create indigo
+                    Pen.create sage
+                    Pen.create plum
+                    Pen.create sienna
+                    Pen.create stone
+                ]
+            AxisPen = Pen.create axisColor
+            GridPen = Some (Pen.create gridColor |> Pen.withOpacity 0.6)
+            UpColor = Color.ofValues (46uy, 125uy, 91uy)
+            DownColor = terracotta
+        }
+
+    // Nord dark theme — Arctic Polar Night canvas with Frost and Aurora accents
+    let nord =
+        let frostIce = Color.ofValues (136uy, 192uy, 208uy)   // #88C0D0
+        let auroraRed = Color.ofValues (191uy, 97uy, 106uy)   // #BF616A
+        let auroraGreen = Color.ofValues (163uy, 190uy, 140uy) // #A3BE8C
+        let auroraYellow = Color.ofValues (235uy, 203uy, 139uy) // #EBCB8B
+        let auroraPurple = Color.ofValues (180uy, 142uy, 173uy) // #B48EAD
+        let auroraOrange = Color.ofValues (208uy, 135uy, 112uy) // #D08770
+        let frostBlue = Color.ofValues (129uy, 161uy, 193uy)  // #81A1C1
+        let axisColor = Color.ofValues (216uy, 222uy, 233uy)  // #D8DEE9
+        let gridColor = Color.ofValues (76uy, 86uy, 106uy)    // #4C566A
+        {
+            Background = Color.ofValues (46uy, 52uy, 64uy)
+            PlotBackground = Some (Color.ofValues (59uy, 66uy, 82uy))
+            Pens =
+                [
+                    Pen.create frostIce
+                    Pen.create auroraRed
+                    Pen.create auroraGreen
+                    Pen.create auroraYellow
+                    Pen.create auroraPurple
+                    Pen.create auroraOrange
+                    Pen.create frostBlue
+                ]
+            AxisPen = Pen.create axisColor
+            GridPen = Some (Pen.create gridColor |> Pen.withOpacity 0.65)
+            UpColor = auroraGreen
+            DownColor = auroraRed
+        }
+
+    // Okabe-Ito colorblind-safe light theme — perceptually distinct under common color-vision deficiencies
+    let okabeIto =
+        let blue = Color.ofValues (0uy, 114uy, 178uy)         // #0072B2
+        let orange = Color.ofValues (230uy, 159uy, 0uy)       // #E69F00
+        let bluishGreen = Color.ofValues (0uy, 158uy, 115uy)  // #009E73
+        let vermillion = Color.ofValues (213uy, 94uy, 0uy)    // #D55E00
+        let reddishPurple = Color.ofValues (204uy, 121uy, 167uy) // #CC79A7
+        let skyBlue = Color.ofValues (86uy, 180uy, 233uy)     // #56B4E9
+        let yellow = Color.ofValues (240uy, 228uy, 66uy)      // #F0E442
+        let axisColor = Color.ofValues (45uy, 55uy, 72uy)     // #2D3748
+        let gridColor = Color.ofValues (203uy, 213uy, 224uy)  // #CBD5E0
+        {
+            Background = Color.ofValues (255uy, 255uy, 255uy)
+            PlotBackground = None
+            Pens =
+                [
+                    Pen.create blue
+                    Pen.create orange
+                    Pen.create bluishGreen
+                    Pen.create vermillion
+                    Pen.create reddishPurple
+                    Pen.create skyBlue
+                    Pen.create yellow
+                ]
+            AxisPen = Pen.create axisColor
+            GridPen = Some (Pen.create gridColor |> Pen.withOpacity 0.55)
+            UpColor = bluishGreen
+            DownColor = vermillion
+        }
+
+    // Rosé Pine twilight dark theme — warm plum-charcoal canvas with soft botanical accents
+    let rosePine =
+        let foam = Color.ofValues (156uy, 207uy, 216uy)       // #9CCFD8
+        let love = Color.ofValues (235uy, 111uy, 146uy)       // #EB6F92
+        let gold = Color.ofValues (246uy, 193uy, 119uy)       // #F6C177
+        let iris = Color.ofValues (196uy, 167uy, 231uy)       // #C4A7E7
+        let pine = Color.ofValues (49uy, 116uy, 143uy)        // #31748F
+        let rose = Color.ofValues (235uy, 188uy, 186uy)       // #EBBCBA
+        let axisColor = Color.ofValues (224uy, 222uy, 244uy)  // #E0DEF4
+        let gridColor = Color.ofValues (64uy, 61uy, 82uy)     // #403D52
+        {
+            Background = Color.ofValues (25uy, 23uy, 36uy)
+            PlotBackground = Some (Color.ofValues (31uy, 29uy, 46uy))
+            Pens =
+                [
+                    Pen.create foam
+                    Pen.create love
+                    Pen.create gold
+                    Pen.create iris
+                    Pen.create pine
+                    Pen.create rose
+                ]
+            AxisPen = Pen.create axisColor
+            GridPen = Some (Pen.create gridColor |> Pen.withOpacity 0.65)
+            UpColor = foam
+            DownColor = love
+        }
+
     let preset (themePreset : ThemePreset) =
         match themePreset with
+        | Editorial -> editorial
+        | Midnight -> midnight
+        | WarmPaper -> warmPaper
+        | Nord -> nord
+        | OkabeIto -> okabeIto
+        | RosePine -> rosePine
         | Light -> light
         | Dark -> dark
         | HighContrast -> highContrast

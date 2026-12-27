@@ -5,7 +5,7 @@ All rendering types live in `namespace GraphVG`. Colors and pens come from `open
 
 ## Quick Start (Unified `Chart` API)
 
-Use `Chart` for single-call charts with `Theme.light`, auto-legend (when 2+ series are labeled), and one output API (`Chart.toSvg`, `Chart.toHtml`, `Chart.validate`):
+Use `Chart` for single-call charts with `Theme.editorial`, auto-legend (when 2+ series are labeled), and one output API (`Chart.toSvg`, `Chart.toHtml`, `Chart.validate`):
 
 ```fsharp
 open GraphVG
@@ -28,7 +28,7 @@ let svg =
 - `Chart.donut (slices : (string * float) list)`
 - `Chart.radar (axes : string list) (namedSeries : (string * float list) list)`
 - `Chart.slope (leftLabel : string) (rightLabel : string) (items : (string * float * float) list)`
-- `Chart.ofSeries (series : Series list)` (auto-bounds, `Theme.light`, auto-legend for 2+ labeled series)
+- `Chart.ofSeries (series : Series list)` (auto-bounds, `Theme.editorial`, auto-legend for 2+ labeled series)
 - `Chart.ofGraph (graph : Graph)`
 
 `Chart` modifiers & outputs:
@@ -62,7 +62,7 @@ let checkedSvg = GraphVG.toSvgChecked graph // Result<string, Diagnostic list>
 1. **Horizontal tuple order**: `Series.horizontalBar`, `Series.horizontalLollipop`, `Series.horizontalStackedBar`, and `Series.horizontalNormalizedStackedBar` take `(value, yRow)` pairs (NOT `(row, value)`). Always use `Series.byRow values` paired with `Graph.withYCategories names`.
 2. **Vertical categories**: Use `Series.byCategory values` paired with `Graph.withXCategories names`.
 3. **Dates on X axis**: Use `Series.byDate [ DateTime(...), value ]` paired with `Graph.withXDates`.
-4. **Default theme**: `Graph.create` and `Graph.createWithSeries` default to `Theme.empty` (no grid lines). Call `Graph.withTheme Theme.light` (or use `Chart.*`).
+4. **Default theme**: `Graph.create` and `Graph.createWithSeries` default to `Theme.empty` (no grid lines). Call `Graph.withTheme Theme.editorial` or `Theme.midnight` (or use `Chart.*`, which defaults to `Theme.editorial`).
 5. **Plain text only**: Titles, labels, tooltips, and descriptions are XML-escaped automatically. Pass plain text (`"Q1 & Q2"`), never pre-escaped `&amp;`.
 6. **Y scale pixel direction**: SVG Y runs downward, so explicit vertical scales use `(CommonMath.canvasSize, 0.0)` (bottom-to-top) except top-down category axes created by `Graph.withYCategories`.
 7. **Standalone chart types**: `PieChart`, `RadarChart`, and `SlopeChart` have their own `toSvg`/`toHtml` (or wrap them via `Chart.pie` / `Chart.radar` / `Chart.slope`).
@@ -107,7 +107,7 @@ let slope = expr |> Plot.derivative |> Plot.toSeries (-3.0, 3.0) 400 |> Series.w
 
 ## Themes (`Theme.*`)
 
-Presets: `Theme.light`, `Theme.dark`, `Theme.highContrast`, `Theme.turtle`, `Theme.gameboyGreen`, `Theme.crispyCommodore`, `Theme.tiHue`, `Theme.nes`, `Theme.empty`.
+Presets: `Theme.editorial` (default for `Chart.*`), `Theme.midnight`, `Theme.warmPaper`, `Theme.nord`, `Theme.okabeIto`, `Theme.rosePine`, `Theme.light`, `Theme.dark`, `Theme.highContrast`, `Theme.turtle`, `Theme.gameboyGreen`, `Theme.crispyCommodore`, `Theme.tiHue`, `Theme.nes`, `Theme.empty`.
 Customize via `Theme.withBackground`, `withPlotBackground`, `withPens`, `withSeriesColors`, `withAxisPen`, `withAxisColor`, `withGridPen`, `withGridColor`, `withGridOpacity`, `withUpColor`, `withDownColor`.
 
 ## Semantic SVG Structure

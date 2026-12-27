@@ -26,7 +26,7 @@ let stackedAreaGraph =
     let xScale = Scale.linear (1990.0, 2024.0) (0.0, CommonMath.canvasSize)
     let yScale = Scale.linear (0.0, 4800.0) (CommonMath.canvasSize, 0.0)
     let blueScheme =
-        Theme.light
+        Theme.editorial
         |> Theme.withPens [ Pen.navy; Pen.royalBlue; Pen.mediumSlateBlue; Pen.steelBlue; Pen.cadetBlue; Pen.cornflowerBlue; Pen.powderBlue ]
     Graph.create allSeries (1990.0, 2024.0) (0.0, 4800.0)
     |> Graph.withTheme blueScheme
@@ -45,7 +45,7 @@ let normalizedStackedAreaGraph =
     let xScale = Scale.linear (1990.0, 2024.0) (0.0, CommonMath.canvasSize)
     let yScale = Scale.linear (0.0, 100.0) (CommonMath.canvasSize, 0.0)
     let autumnScheme =
-        Theme.light
+        Theme.editorial
         |> Theme.withPens [ Pen.fireBrick; Pen.sienna; Pen.peru; Pen.darkGoldenRod; Pen.sandyBrown; Pen.coral; Pen.peachPuff ]
     Graph.create allSeries (1990.0, 2024.0) (0.0, 100.0)
     |> Graph.withTheme autumnScheme
@@ -78,7 +78,7 @@ let streamgraphGraph =
     let xScale = Scale.linear (1995.0, 2012.0) (0.0, CommonMath.canvasSize)
     let yScale = Scale.linear (-60.0, 60.0) (CommonMath.canvasSize, 0.0)
     let rainbowScheme =
-        Theme.light
+        Theme.editorial
         |> Theme.withPens [ Pen.red; Pen.orangeRed; Pen.orange; Pen.goldenRod; Pen.yellowGreen; Pen.limeGreen; Pen.mediumSeaGreen; Pen.mediumAquamarine; Pen.cornflowerBlue; Pen.royalBlue; Pen.blueViolet; Pen.hotPink ]
     Graph.create allSeries (1995.0, 2012.0) (-60.0, 60.0)
     |> Graph.withTheme rainbowScheme

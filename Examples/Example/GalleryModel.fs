@@ -78,7 +78,7 @@ let allCategories =
             Category = Themes
             Slug = "themes"
             Name = "Themes"
-            Description = "Built-in retro and high-contrast palettes ready to apply to any chart."
+            Description = "Modern editorial, dark, colorblind-safe, and classic retro palettes ready to apply to any chart."
         }
     ]
 
@@ -207,7 +207,7 @@ let private graphVariations (graph : Graph) =
                     let noGridTheme = { graph.Theme with GridPen = None }
                     yield "No Grid", "|> Graph.withTheme { theme with GridPen = None }", Graph.withTheme noGridTheme graph
                 | None ->
-                    let gridPen = Theme.light.GridPen |> Option.defaultValue SharpVG.Pen.lightGray
+                    let gridPen = Theme.editorial.GridPen |> Option.defaultValue SharpVG.Pen.lightGray
                     let withGridTheme = Theme.withGridPen gridPen graph.Theme
                     yield "With Grid", "|> Graph.withTheme (Theme.withGridPen Pen.lightGray theme)", Graph.withTheme withGridTheme graph
 
@@ -393,6 +393,12 @@ let variantsFor (page : ExamplePage) (defaultSvg : string) =
     let prefix = themeCallPrefix page.Chart
     let themePresets =
         [
+            "Editorial", "Theme.editorial", Theme.editorial
+            "Midnight", "Theme.midnight", Theme.midnight
+            "Warm Paper", "Theme.warmPaper", Theme.warmPaper
+            "Nord", "Theme.nord", Theme.nord
+            "Okabe-Ito", "Theme.okabeIto", Theme.okabeIto
+            "Rosé Pine", "Theme.rosePine", Theme.rosePine
             "Light", "Theme.light", Theme.light
             "Dark", "Theme.dark", Theme.dark
             "High Contrast", "Theme.highContrast", Theme.highContrast

@@ -50,6 +50,6 @@ let dualAxisGraph =
         Some (Axis.create AxisPosition.Right (Scale.linear (0.230, 0.300) (cs, 0.0))
               |> Axis.withLabel "Batting Average"
               |> Axis.withTickFormat (sprintf "%.3f")))
-    |> Graph.withTheme Theme.light
+    |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Season Performance: Wins vs. Batting Average"
     |> Graph.withLegend (Legend.create LegendTop)
