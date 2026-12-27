@@ -10,6 +10,10 @@ All notable changes to GraphVG will be documented in this file.
 - Subplot enhancements: per-panel titles (`Graph.withPanelTitle`, `Graph.withPanelTitles`), shared panel scales (`SharedAxes` DU with `Graph.withSharedAxes`), and category/date axis support inside subplot panels
 - SVG accessibility text (`<title>` and `<desc>`) via `withAccessibleTitle` and `withDescription` on `Graph`, `PieChart`, `RadarChart`, and `SlopeChart` (charts with a visible `Title` also populate `<title>` unless overridden)
 - Horizontal stacked and diverging bars via `Series.horizontalStackedBar` (`HorizontalStackedBar`) and `Series.horizontalNormalizedStackedBar` (`HorizontalNormalizedStackedBar`)
+- Unified `Chart` facade (`Chart.line`, `Chart.scatter`, `Chart.area`, `Chart.bar`, `Chart.horizontalBar`, `Chart.histogram`, `Chart.pie`, `Chart.donut`, `Chart.radar`, `Chart.slope`, `Chart.ofSeries`, `Chart.ofGraph`) with `Theme.light` and auto-legend defaults
+- Graph validation diagnostics via `Validation.validate`, `GraphVG.validate`, `GraphVG.toSvgChecked`, and `Chart.validate` returning structured `Diagnostic` records (`Severity`, `Code`, `Message`, `Hint`)
+- Standard SVG 1.1/2 semantic `class` groups (`graphvg-grid`, `graphvg-series`, `graphvg-axes`, `graphvg-legend`, `graphvg-annotations`, `graphvg-color-ramp`, `graphvg-tooltips`, `graphvg-panel`, `graphvg-separators`) for clean XML inspection and CSS styling
+- Concise `llms.txt` API reference packed into the repository and NuGet package alongside expanded XML doc comments
 
 ### Security
 - `Sunburst` guards against cyclic `Parent` links, deep parent chains, and duplicate edges so untrusted input cannot trigger a `StackOverflowException` or exponential recursion

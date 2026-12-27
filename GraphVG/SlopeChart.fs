@@ -186,7 +186,12 @@ module SlopeChart =
                 |> Element.createWithStyle (Style.empty |> Style.withFillPen axisPen))
             |> Option.toList
 
-        [ [ bg ]; poleEls; colEls; itemEls; titleEls ]
+        let layer className elements =
+            match elements with
+            | [] -> []
+            | _ -> [ Group.ofList elements |> Element.createWithClass className ]
+
+        [ [ bg ]; layer "graphvg-axes" (poleEls @ colEls); layer "graphvg-series" itemEls; titleEls ]
         |> List.concat
         |> Svg.ofList
         |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))

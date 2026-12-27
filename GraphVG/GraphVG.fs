@@ -79,6 +79,11 @@ module GraphVG =
             Legend.toElements (fun i -> Theme.penForSeries i graph.Theme) graph.Theme.AxisPen graph.Series legend legendPadding (graph.Width, graph.Height))
         |> Option.defaultValue []
 
+    let private layer className (elements : Element list) =
+        match elements with
+        | [] -> []
+        | _ -> [ Group.ofList elements |> Element.createWithClass className ]
+
     let private buildSingleSvg (graph : Graph) =
         let size = graph.Width, graph.Height
         let padding = graphPadding graph
@@ -100,14 +105,14 @@ module GraphVG =
         [
             [ backgroundElement graph.Theme.Background padding size ]
             graph.Theme.PlotBackground |> Option.map (fun c -> plotBackground c size) |> Option.toList
-            gridElements
-            clippedSeries plotArea graph
-            Annotation.toElements toSvgCoord graph.Theme.AxisPen graph.TitleStyle.FontSize graph.Annotations
-            legendElements graph padding
-            Layout.heatmapRampElements graph.Theme.AxisPen graph
-            axisElements
+            layer "graphvg-grid" gridElements
+            layer "graphvg-series" (clippedSeries plotArea graph)
+            layer "graphvg-annotations" (Annotation.toElements toSvgCoord graph.Theme.AxisPen graph.TitleStyle.FontSize graph.Annotations)
+            layer "graphvg-legend" (legendElements graph padding)
+            layer "graphvg-color-ramp" (Layout.heatmapRampElements graph.Theme.AxisPen graph)
+            layer "graphvg-axes" axisElements
             graph.Title |> Option.map (fun title -> titleElement title graph.TitleStyle.FontSize graph.TitleStyle.Alignment graph.Theme.AxisPen.Color padding graph.Width) |> Option.toList
-            tooltipHitTargets graph
+            layer "graphvg-tooltips" (tooltipHitTargets graph)
         ]
         |> List.concat
         |> toSvgWithClips (clipPaths plotArea graph)
@@ -380,16 +385,18 @@ module GraphVG =
                             }
                         let elements =
                             [
-                                xAxis |> Axis.toGridElementsWithin (yPixMin, yPixMax) graph.Theme
-                                yAxis |> Axis.toGridElementsWithin (xPixMin, xPixMax) graph.Theme
-                                clippedSeries plotArea panelGraph
-                                axisElements
+                                layer "graphvg-grid"
+                                    ((xAxis |> Axis.toGridElementsWithin (yPixMin, yPixMax) graph.Theme)
+                                     @ (yAxis |> Axis.toGridElementsWithin (xPixMin, xPixMax) graph.Theme))
+                                layer "graphvg-series" (clippedSeries plotArea panelGraph)
+                                layer "graphvg-axes" axisElements
                                 panelTitleEls
                             ]
                             |> List.concat
+                            |> layer "graphvg-panel"
                         clipPaths plotArea panelGraph, elements
                     elif not panelTitleEls.IsEmpty then
-                        [], panelTitleEls ]
+                        [], layer "graphvg-panel" panelTitleEls ]
             |> List.unzip
 
         let sepStyle =
@@ -409,9 +416,9 @@ module GraphVG =
         [
             [ backgroundElement graph.Theme.Background padding size ]
             graph.Theme.PlotBackground |> Option.map (fun c -> plotBackground c size) |> Option.toList
-            separators
+            layer "graphvg-separators" separators
             List.concat panelElements
-            legendElements graph padding
+            layer "graphvg-legend" (legendElements graph padding)
             graph.Title |> Option.map (fun title -> titleElement title graph.TitleStyle.FontSize graph.TitleStyle.Alignment graph.Theme.AxisPen.Color padding graph.Width) |> Option.toList
         ]
         |> List.concat
@@ -439,9 +446,21 @@ module GraphVG =
 
     // ── Public API ────────────────────────────────────────────────────────────
 
+    /// Checks a graph for configuration warnings and errors before rendering.
+    let validate (graph : Graph) : Diagnostic list =
+        Validation.validate graph
+
     /// Returns a raw SVG string.
     let toSvg (graph : Graph) : string =
         buildSvg graph |> Svg.toString |> XmlText.removeInvalidCharacters
+
+    /// Validates the graph first and returns Error if any Error-severity diagnostics are found.
+    let toSvgChecked (graph : Graph) : Result<string, Diagnostic list> =
+        let errors =
+            Validation.validate graph
+            |> List.filter (fun diagnostic -> diagnostic.Severity = DiagnosticSeverity.Error)
+        if errors.IsEmpty then Ok (toSvg graph)
+        else Error errors
 
     /// Returns a full HTML page with the graph centered and fit to the viewport.
     let toHtml (graph : Graph) : string =

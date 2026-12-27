@@ -9,12 +9,15 @@ type Scale =
 
 module Scale =
 
+    /// Creates a linear scale mapping a data domain to a pixel range.
     let linear domain range =
         Linear(domain, range)
 
+    /// Creates a logarithmic scale mapping a positive data domain to a pixel range with the given base (> 1).
     let log domain range base' =
         Log(domain, range, base')
 
+    /// Maps a data-space value to a pixel coordinate.
     let apply scale value =
         match scale with
         | Linear((domainMin, domainMax), (rangeMin, rangeMax)) ->
@@ -23,6 +26,7 @@ module Scale =
             let logBase x = Math.Log(x) / Math.Log(base')
             rangeMin + (logBase value - logBase domainMin) / (logBase domainMax - logBase domainMin) * (rangeMax - rangeMin)
 
+    /// Maps a pixel coordinate back to a data-space value.
     let invert scale value =
         match scale with
         | Linear((domainMin, domainMax), (rangeMin, rangeMax)) ->
@@ -32,6 +36,7 @@ module Scale =
             let t = (value - rangeMin) / (rangeMax - rangeMin)
             domainMin * Math.Pow(base', t * (logBase domainMax - logBase domainMin))
 
+    /// Returns the (min, max) data domain of the scale.
     let domain scale =
         match scale with
         | Linear((d1, d2), _) -> d1, d2
@@ -46,6 +51,7 @@ module Scale =
 
     let internal maximumTickCount = 1000
 
+    /// Generates evenly spaced ticks (linear) or power-of-base ticks (log), bounded to at most 1000 ticks.
     let ticks scale count =
         match scale with
         | Linear((domainMin, domainMax), _) ->

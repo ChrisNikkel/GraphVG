@@ -221,7 +221,12 @@ module RadarChart =
                         |> Element.createWithStyle (Style.empty |> Style.withFillPen axisPen))
                     |> Option.toList
 
-                [ [ bgEl ]; ringEls; spokeEls; ringLabelEls; axisLabelEls; seriesEls; legendEls; titleEls ]
+                let layer className elements =
+                    match elements with
+                    | [] -> []
+                    | _ -> [ Group.ofList elements |> Element.createWithClass className ]
+
+                [ [ bgEl ]; layer "graphvg-grid" (ringEls @ spokeEls); layer "graphvg-axes" (ringLabelEls @ axisLabelEls); layer "graphvg-series" seriesEls; layer "graphvg-legend" legendEls; titleEls ]
                 |> List.concat
                 |> Svg.ofList
                 |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))

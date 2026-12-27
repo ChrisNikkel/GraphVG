@@ -1,0 +1,117 @@
+# GraphVG — F# SVG Charting Reference (llms.txt)
+
+GraphVG generates standalone static SVG and HTML charts in F# (no JavaScript, no headless browser).
+All rendering types live in `namespace GraphVG`. Colors and pens come from `open SharpVG`.
+
+## Quick Start (Unified `Chart` API)
+
+Use `Chart` for single-call charts with `Theme.light`, auto-legend (when 2+ series are labeled), and one output API (`Chart.toSvg`, `Chart.toHtml`, `Chart.validate`):
+
+```fsharp
+open GraphVG
+
+let svg =
+    Chart.bar [ "Q1"; "Q2"; "Q3"; "Q4" ] [ 42.0; 55.0; 61.0; 73.0 ]
+    |> Chart.withTitle "Quarterly Revenue ($M)"
+    |> Chart.withDescription "Revenue grew from 42 in Q1 to 73 in Q4."
+    |> Chart.toSvg
+```
+
+`Chart` constructors:
+- `Chart.line (points : (float * float) list)`
+- `Chart.scatter (points : (float * float) list)`
+- `Chart.area (points : (float * float) list)`
+- `Chart.bar (categories : string list) (values : float list)`
+- `Chart.horizontalBar (categories : string list) (values : float list)`
+- `Chart.histogram (values : float list)`
+- `Chart.pie (slices : (string * float) list)`
+- `Chart.donut (slices : (string * float) list)`
+- `Chart.radar (axes : string list) (namedSeries : (string * float list) list)`
+- `Chart.slope (leftLabel : string) (rightLabel : string) (items : (string * float * float) list)`
+- `Chart.ofSeries (series : Series list)` (auto-bounds, `Theme.light`, auto-legend for 2+ labeled series)
+- `Chart.ofGraph (graph : Graph)`
+
+`Chart` modifiers & outputs:
+- `Chart.withTitle`, `Chart.withAccessibleTitle`, `Chart.withDescription`, `Chart.withTheme`, `Chart.withSize`
+- `Chart.validate : Chart -> Diagnostic list`
+- `Chart.toSvg`, `Chart.toHtml`, `Chart.writeSvg`, `Chart.writeHtml`
+
+## Full Pipeline (`Series` -> `Graph` -> `GraphVG`)
+
+```fsharp
+open GraphVG
+
+let s1 = Series.byCategory [ 120.0; 145.0; 132.0; 167.0 ] |> Series.stackedBar |> Series.withLabel "Software" |> Series.withValueLabels
+let s2 = Series.byCategory [ 85.0; 92.0; 78.0; 95.0 ] |> Series.stackedBar |> Series.withLabel "Services" |> Series.withValueLabels
+
+let graph =
+    Graph.createWithSeries s1
+    |> Graph.addSeries s2
+    |> Graph.withXCategories [ "Q1"; "Q2"; "Q3"; "Q4" ]
+    |> Graph.withTheme Theme.light
+    |> Graph.withLegend (Legend.create LegendTop)
+    |> Graph.withTitle "Quarterly Revenue"
+
+let diagnostics = GraphVG.validate graph   // Diagnostic list (check before rendering)
+let svg = GraphVG.toSvg graph              // string (always succeeds; sanitizes NaN/Infinity)
+let checkedSvg = GraphVG.toSvgChecked graph // Result<string, Diagnostic list>
+```
+
+## Common Pitfalls (Read First)
+
+1. **Horizontal tuple order**: `Series.horizontalBar`, `Series.horizontalLollipop`, `Series.horizontalStackedBar`, and `Series.horizontalNormalizedStackedBar` take `(value, yRow)` pairs (NOT `(row, value)`). Always use `Series.byRow values` paired with `Graph.withYCategories names`.
+2. **Vertical categories**: Use `Series.byCategory values` paired with `Graph.withXCategories names`.
+3. **Dates on X axis**: Use `Series.byDate [ DateTime(...), value ]` paired with `Graph.withXDates`.
+4. **Default theme**: `Graph.create` and `Graph.createWithSeries` default to `Theme.empty` (no grid lines). Call `Graph.withTheme Theme.light` (or use `Chart.*`).
+5. **Plain text only**: Titles, labels, tooltips, and descriptions are XML-escaped automatically. Pass plain text (`"Q1 & Q2"`), never pre-escaped `&amp;`.
+6. **Y scale pixel direction**: SVG Y runs downward, so explicit vertical scales use `(CommonMath.canvasSize, 0.0)` (bottom-to-top) except top-down category axes created by `Graph.withYCategories`.
+7. **Standalone chart types**: `PieChart`, `RadarChart`, and `SlopeChart` have their own `toSvg`/`toHtml` (or wrap them via `Chart.pie` / `Chart.radar` / `Chart.slope`).
+
+## Series Constructors (`Series.*`)
+
+| Category | Constructors & Input Shapes |
+| --- | --- |
+| XY / Lines | `scatter`, `line`, `stepLine` (`withStepMode Before\|After\|Mid`), `bumpLine`, `area`, `stackedArea`, `normalizedStackedArea`, `streamgraph` — `(float * float) list` |
+| Bars | `bar`, `stackedBar`, `normalizedStackedBar`, `lollipop`, `waterfall` (`withTotalAt`) — `(x, value) list` |
+| Horizontal bars | `horizontalBar`, `horizontalStackedBar` (negative stacks left for diverging surveys), `horizontalNormalizedStackedBar`, `horizontalLollipop` — `(value, yRow) list` |
+| Distributions | `histogram`, `histogramWithBins n`, `box`, `boxAt x`, `violin`, `violinAt x`, `ridgeLine yBase`, `stripPlot x`, `horizontalStrip y` — `float list` |
+| Multi-value | `bubble` `(x, y, size)`, `band` `(x, yLow, yHigh)`, `dumbbell` `(yRow, x1, x2)`, `heatmap` `(col, row, value)`, `calendarHeatmap` `(DateTime * float) list`, `hexbin radius points` |
+| Financial | `candlestick`, `stockBar` — `PriceBar list` (`{ X; Open; High; Low; Close }`) |
+| Hierarchical / Flow | `pie` `float list` (`withSliceLabels`), `funnel` `(label * value) list`, `treemap` `(label * value) list`, `sunburst` `SunburstNode list`, `bullet` `BulletData list`, `parallelSets` `dims flows` |
+| Helpers | `byCategory`, `byRow`, `byDate`, `ofFunction`, `lineOfFunction`, `scatterOfFunction` |
+
+### Series Modifiers
+- `withLabel`, `withValueLabels`, `withValueLabelFormat`, `withTooltip`
+- `withStrokeWidth`, `withStrokeDash` (`Solid | Dashed | Dotted | DashDot`), `withPointRadius`, `withPointShape` (`Circle | Square | Diamond | Cross | Triangle`)
+- `withOpacity`, `withVisible`, `withColorScale`, `withErrorBars` (returns `Result<Series, string>`)
+- `onRightAxis`, `withPanel row col`
+
+## Graph Modifiers (`Graph.*`)
+
+- Bounds & Scales: `create`, `createWithSeries`, `addSeries`, `addPadding`, `withDomainPolicy` (`IncludeZero | Tight | Padded of float`), `withXScale`, `withYScale`, `withRightYRange`, `withSize width height`
+- Axes: `withXCategories`, `withYCategories`, `withXDates`, `withXAxis`, `withYAxis`, `withAxes`, `withRightAxis` (`Axis.none` hides both)
+- Subplots: `withLayout (Grid(rows, cols))`, `withPanelTitle r c title`, `withPanelTitles`, `withSharedAxes` (`Independent | ShareX | ShareY | ShareBoth`)
+- Styling & Chrome: `withTheme`, `withTitle`, `withTitleStyle`, `withLegend` (`Legend.create LegendTop|LegendBottom|LegendLeft|LegendRight|LegendHidden`), `withLayoutSpacing`, `addAnnotation` (`Annotation.Text|Line|Rect`)
+- Accessibility: `withAccessibleTitle`, `withDescription` (emits SVG `<title>` and `<desc>`)
+
+## Symbolic Function Plotting (`Plot.*`)
+
+```fsharp
+let expr = Plot.parse "exp(-x^2) * cos(3*x)" |> Result.defaultWith failwith
+let yRange = Plot.autoRange (-3.0, 3.0) expr
+let curve = Plot.toSeries (-3.0, 3.0) 400 expr |> Series.withLabel "f(x)"
+let slope = expr |> Plot.derivative |> Plot.toSeries (-3.0, 3.0) 400 |> Series.withLabel "f'(x)"
+```
+
+`Plot.parse` returns `Result<PlotExpr, string>` and safely rejects invalid/untrusted input (length > 1000, nesting > 64, variable power nesting > 8, oversized constants, variables other than `x`).
+
+## Themes (`Theme.*`)
+
+Presets: `Theme.light`, `Theme.dark`, `Theme.highContrast`, `Theme.turtle`, `Theme.gameboyGreen`, `Theme.crispyCommodore`, `Theme.tiHue`, `Theme.nes`, `Theme.empty`.
+Customize via `Theme.withBackground`, `withPlotBackground`, `withPens`, `withSeriesColors`, `withAxisPen`, `withAxisColor`, `withGridPen`, `withGridColor`, `withGridOpacity`, `withUpColor`, `withDownColor`.
+
+## Semantic SVG Structure
+
+Generated SVGs are valid XML (SVG 1.1 & SVG 2) with standard `class` groups for inspection:
+- `graphvg-grid`, `graphvg-series`, `graphvg-axes`, `graphvg-legend`, `graphvg-annotations`, `graphvg-color-ramp`, `graphvg-tooltips`, `graphvg-panel`, `graphvg-separators`
+- Root `<title>` and `<desc>` when title/accessibility text is set.

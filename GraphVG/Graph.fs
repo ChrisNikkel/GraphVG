@@ -96,6 +96,7 @@ module Graph =
 
     // ── Constructors ────────────────────────────────────────────────────────────
 
+    /// Creates a graph with explicit X domain and Y range. Defaults to Theme.empty; call Graph.withTheme to style.
     let create (seriesList : Series list) domain range =
         let series = seriesList |> List.map Series.withoutNonFinite
         let xScale, yScale = buildScales domain range
@@ -124,6 +125,7 @@ module Graph =
             SharedAxes = Independent
         }
 
+    /// Creates a graph from a single series with automatic bounds and domain policy suited to the series kind.
     let createWithSeries (rawSeries : Series) =
         let series = Series.withoutNonFinite rawSeries
         match series.Kind with
@@ -334,9 +336,11 @@ module Graph =
 
     // ── Builders ────────────────────────────────────────────────────────────────
 
+    /// Appends a series and recalculates automatic axis bounds across all series.
     let addSeries series graph =
         { graph with Series = graph.Series @ [ Series.withoutNonFinite series ] } |> recalcBounds
 
+    /// Sets the domain padding policy (IncludeZero, Tight, or Padded) and recalculates bounds.
     let withDomainPolicy policy graph =
         { graph with DomainPolicy = policy } |> recalcBounds
 
@@ -416,15 +420,25 @@ module Graph =
             XAxis = Some (Axis.create Bottom graph.XScale |> Axis.withDateTicks 6)
             YAxis = graph.YAxis |> toEdge AxisPosition.Left }
 
+    /// Applies a visual theme (e.g., Theme.light, Theme.dark).
     let withTheme theme graph = { graph with Theme = theme }
+    /// Alias for Graph.withTheme.
     let withDefaultTheme theme graph = { graph with Theme = theme }
+    /// Sets the visible chart title (also emitted as SVG <title> unless withAccessibleTitle is set).
     let withTitle title (graph : Graph) = { graph with Title = Some title }
+    /// Sets the SVG <title> element for screen readers, overriding the visible title.
     let withAccessibleTitle (title : string) (graph : Graph) = { graph with AccessibleTitle = Option.ofObj title }
+    /// Sets the SVG <desc> element for screen readers.
     let withDescription (description : string) (graph : Graph) = { graph with Description = Option.ofObj description }
+    /// Sets title font size and alignment.
     let withTitleStyle style (graph : Graph) = { graph with TitleStyle = style }
+    /// Appends a text, line, or rectangle annotation in data coordinates.
     let addAnnotation annotation (graph : Graph) = { graph with Annotations = graph.Annotations @ [ annotation ] }
+    /// Enables and positions the chart legend.
     let withLegend legend (graph : Graph) = { graph with Legend = Some legend }
+    /// Overrides outer margin, title, axis-label, and tick-label padding.
     let withLayoutSpacing spacing (graph : Graph) = { graph with LayoutSpacing = spacing }
+    /// Switches between SubplotLayout.Single and SubplotLayout.Grid(rows, cols).
     let withLayout (layout : SubplotLayout) (graph : Graph) = { graph with Layout = layout }
 
     /// Sets the title displayed above a subplot panel at (row, col).

@@ -228,7 +228,12 @@ module PieChart =
                     |> Element.createWithStyle (Style.empty |> Style.withFillPen axisPen))
                 |> Option.toList
 
-            [ [ bgEl ]; sliceEls; percentEls; centerEls; legendEls; titleEls ]
+            let layer className elements =
+                match elements with
+                | [] -> []
+                | _ -> [ Group.ofList elements |> Element.createWithClass className ]
+
+            [ [ bgEl ]; layer "graphvg-series" sliceEls; percentEls; centerEls; layer "graphvg-legend" legendEls; titleEls ]
             |> List.concat
             |> Svg.ofList
             |> Svg.withViewBox (ViewBox.create Point.origin (Area.ofFloats (cs, cs)))

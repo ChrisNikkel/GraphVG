@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <None Include="PACKAGE.md" Pack="true" PackagePath="\README.md" />
+    <None Include="..\llms.txt" Pack="true" PackagePath="\llms.txt" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="CommonMath.fs" />
@@ -45,11 +46,13 @@
     <Compile Include="Legend.fs" />
     <Compile Include="Annotation.fs" />
     <Compile Include="Graph.fs" />
+    <Compile Include="Validation.fs" />
     <Compile Include="Layout.fs" />
     <Compile Include="GraphVG.fs" />
     <Compile Include="Radar.fs" />
     <Compile Include="PieChart.fs" />
     <Compile Include="SlopeChart.fs" />
+    <Compile Include="Chart.fs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="SharpVG" Version="1.1.1" />

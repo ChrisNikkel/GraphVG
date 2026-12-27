@@ -4397,3 +4397,176 @@ module HorizontalStackedBarTests =
             let graph = Graph.createWithSeries s0 |> Graph.addSeries s1
             Graph.drawSeries graph |> List.length = n * 2
         )
+
+module ValidationTests =
+
+    [<Fact>]
+    let ``valid graph produces no diagnostics and succeeds in toSvgChecked`` () =
+        let graph =
+            Series.line [ 0.0, 1.0; 1.0, 2.0; 2.0, 3.0 ]
+            |> Series.withLabel "Trend"
+            |> Graph.createWithSeries
+            |> Graph.withTheme Theme.light
+            |> Graph.withLegend (Legend.create LegendTop)
+        Assert.Empty(GraphVG.validate graph)
+        match GraphVG.toSvgChecked graph with
+        | Ok svg -> Assert.Contains("<svg", svg)
+        | Error errs -> failwithf "Expected Ok, got %A" errs
+
+    [<Fact>]
+    let ``validate reports empty graph, hidden series, unlabeled legend, and empty pens`` () =
+        let emptyGraph = Graph.create [] (0.0, 1.0) (0.0, 1.0)
+        let emptyCodes = GraphVG.validate emptyGraph |> List.map (fun d -> d.Code)
+        Assert.Contains("EMPTY_GRAPH", emptyCodes)
+
+        let hiddenGraph =
+            Series.line [ 0.0, 1.0; 1.0, 2.0 ]
+            |> Series.withVisible false
+            |> Graph.createWithSeries
+            |> Graph.withLegend (Legend.create LegendTop)
+            |> Graph.withTheme (Theme.light |> Theme.withPens [])
+        let codes = GraphVG.validate hiddenGraph |> List.map (fun d -> d.Code)
+        Assert.Contains("ALL_SERIES_HIDDEN", codes)
+        Assert.Contains("UNLABELED_LEGEND", codes)
+        Assert.Contains("EMPTY_THEME_PENS", codes)
+
+    [<Fact>]
+    let ``validate detects log scale errors, invalid grid, and invalid hexbin radius`` () =
+        let badLog =
+            Series.line [ -1.0, 1.0; 2.0, 4.0 ]
+            |> Graph.createWithSeries
+            |> Graph.withXScale (Scale.log (0.0, 10.0) (0.0, 1000.0) 1.0)
+        let logCodes = GraphVG.validate badLog |> List.map (fun d -> d.Code)
+        Assert.Contains("INVALID_LOG_BASE", logCodes)
+        Assert.Contains("INVALID_LOG_DOMAIN", logCodes)
+        Assert.Contains("NON_POSITIVE_LOG_DATA", logCodes)
+        Assert.True(GraphVG.toSvgChecked badLog |> Result.isError)
+
+        let badGrid =
+            Series.line [ 0.0, 1.0 ]
+            |> Series.withPanel 3 0
+            |> Graph.createWithSeries
+            |> Graph.withLayout (Grid(0, 2))
+        Assert.Contains("INVALID_GRID_LAYOUT", GraphVG.validate badGrid |> List.map (fun d -> d.Code))
+        Assert.True(GraphVG.toSvgChecked badGrid |> Result.isError)
+
+        let badHex = Series.hexbin 0.0 [ 0.0, 0.0; 1.0, 1.0 ] |> Graph.createWithSeries
+        Assert.Contains("INVALID_HEXBIN_RADIUS", GraphVG.validate badHex |> List.map (fun d -> d.Code))
+        Assert.True(GraphVG.toSvgChecked badHex |> Result.isError)
+
+    [<Fact>]
+    let ``validate detects clipped points, mismatched lengths, and cyclic sunburst`` () =
+        let clipped = Graph.create [ Series.horizontalBar [ 100.0, 1.0; 200.0, 2.0 ] ] (0.0, 10.0) (0.0, 5.0)
+        let clippedDiags = GraphVG.validate clipped
+        let clippedFinding = clippedDiags |> List.find (fun d -> d.Code = "POINTS_CLIPPED")
+        Assert.True(clippedFinding.Hint.IsSome)
+        Assert.Contains("byRow", clippedFinding.Hint.Value)
+
+        let mismatchedStacks =
+            Graph.createWithSeries (Series.stackedBar [ 1.0, 10.0; 2.0, 20.0 ])
+            |> Graph.addSeries (Series.stackedBar [ 1.0, 5.0 ])
+        Assert.Contains("MISMATCHED_STACK_LENGTHS", GraphVG.validate mismatchedStacks |> List.map (fun d -> d.Code))
+
+        let cyclicSunburst =
+            Series.sunburst
+                [
+                    { Label = "A"; Value = 5.0; Parent = Some "B" }
+                    { Label = "B"; Value = 5.0; Parent = Some "A" }
+                ]
+            |> Graph.createWithSeries
+        Assert.Contains("SUNBURST_CYCLE", GraphVG.validate cyclicSunburst |> List.map (fun d -> d.Code))
+
+module ChartFacadeTests =
+
+    open System.Xml.Linq
+
+    [<Fact>]
+    let ``Chart constructors default to Theme.light and render valid SVG and HTML`` () =
+        let charts =
+            [
+                Chart.line [ 0.0, 1.0; 1.0, 3.0; 2.0, 2.0 ]
+                Chart.scatter [ 0.0, 1.0; 1.0, 2.0 ]
+                Chart.area [ 0.0, 1.0; 1.0, 2.0; 2.0, 1.5 ]
+                Chart.bar [ "Q1"; "Q2"; "Q3" ] [ 10.0; 20.0; 15.0 ]
+                Chart.horizontalBar [ "North"; "South" ] [ 30.0; 45.0 ]
+                Chart.histogram [ 1.0; 2.0; 2.5; 3.0; 4.0; 5.0 ]
+                Chart.pie [ "A", 40.0; "B", 60.0 ]
+                Chart.donut [ "A", 40.0; "B", 60.0 ]
+                Chart.radar [ "Speed"; "Power"; "Agility" ] [ "Team A", [ 80.0; 70.0; 90.0 ] ]
+                Chart.slope "Before" "After" [ "Eng", 60.0, 78.0; "Ops", 55.0, 72.0 ]
+            ]
+        for chart in charts do
+            let styled =
+                chart
+                |> Chart.withTitle "Sample Chart"
+                |> Chart.withDescription "Sample description"
+            Assert.Empty(Chart.validate styled)
+            let svg = Chart.toSvg styled
+            XDocument.Parse svg |> ignore
+            Assert.Contains("<title>Sample Chart</title>", svg)
+            Assert.Contains("<desc>Sample description</desc>", svg)
+            let html = Chart.toHtml styled
+            Assert.Contains("<!DOCTYPE html>", html)
+
+    [<Fact>]
+    let ``Chart.ofSeries auto-enables legend when two or more series have labels`` () =
+        let s1 = Series.line [ 0.0, 1.0; 1.0, 2.0 ] |> Series.withLabel "Alpha"
+        let s2 = Series.line [ 0.0, 2.0; 1.0, 3.0 ] |> Series.withLabel "Beta"
+        let svg = Chart.ofSeries [ s1; s2 ] |> Chart.toSvg
+        XDocument.Parse svg |> ignore
+        Assert.Contains("class=\"graphvg-legend\"", svg)
+        Assert.Contains("Alpha", svg)
+        Assert.Contains("Beta", svg)
+
+    [<Fact>]
+    let ``Chart.validate reports empty standalone charts`` () =
+        Assert.Contains("EMPTY_PIE", Chart.pie [] |> Chart.validate |> List.map (fun d -> d.Code))
+        Assert.Contains("TOO_FEW_RADAR_AXES", Chart.radar [ "A"; "B" ] [ "S", [ 1.0; 2.0 ] ] |> Chart.validate |> List.map (fun d -> d.Code))
+        Assert.Contains("EMPTY_SLOPE", Chart.slope "L" "R" [] |> Chart.validate |> List.map (fun d -> d.Code))
+
+module SemanticSvgTests =
+
+    open System.Xml.Linq
+
+    [<Fact>]
+    let ``single graph emits standard SVG class groups without non-standard data attributes`` () =
+        let svg =
+            Series.scatter [ 0.0, 1.0; 1.0, 2.0; 2.0, 3.0 ]
+            |> Series.withLabel "Points"
+            |> Series.withTooltip (fun (x, y) -> sprintf "%g,%g" x y)
+            |> Graph.createWithSeries
+            |> Graph.withTheme Theme.light
+            |> Graph.withLegend (Legend.create LegendTop)
+            |> Graph.addAnnotation (Annotation.Text (1.0, 2.0, "Peak"))
+            |> GraphVG.toSvg
+        XDocument.Parse svg |> ignore
+        for className in [ "graphvg-grid"; "graphvg-series"; "graphvg-annotations"; "graphvg-legend"; "graphvg-axes"; "graphvg-tooltips" ] do
+            Assert.Contains(sprintf "class=\"%s\"" className, svg)
+        Assert.DoesNotContain("data-", svg)
+
+    [<Fact>]
+    let ``subplots and standalone charts emit semantic SVG class groups`` () =
+        let gridSvg =
+            Graph.create
+                [ Series.line [ 0.0, 1.0; 1.0, 2.0 ] |> Series.withPanel 0 0
+                  Series.line [ 0.0, 2.0; 1.0, 1.0 ] |> Series.withPanel 0 1 ]
+                (0.0, 1.0) (0.0, 2.0)
+            |> Graph.withLayout (Grid(1, 2))
+            |> Graph.withTheme Theme.light
+            |> GraphVG.toSvg
+        XDocument.Parse gridSvg |> ignore
+        Assert.Contains("class=\"graphvg-separators\"", gridSvg)
+        Assert.Contains("class=\"graphvg-panel\"", gridSvg)
+
+        let pieSvg = Chart.pie [ "A", 40.0; "B", 60.0 ] |> Chart.toSvg
+        Assert.Contains("class=\"graphvg-series\"", pieSvg)
+        Assert.Contains("class=\"graphvg-legend\"", pieSvg)
+
+        let radarSvg = Chart.radar [ "A"; "B"; "C" ] [ "S", [ 1.0; 2.0; 3.0 ] ] |> Chart.toSvg
+        Assert.Contains("class=\"graphvg-grid\"", radarSvg)
+        Assert.Contains("class=\"graphvg-axes\"", radarSvg)
+        Assert.Contains("class=\"graphvg-series\"", radarSvg)
+
+        let slopeSvg = Chart.slope "L" "R" [ "X", 1.0, 2.0 ] |> Chart.toSvg
+        Assert.Contains("class=\"graphvg-axes\"", slopeSvg)
+        Assert.Contains("class=\"graphvg-series\"", slopeSvg)
