@@ -124,3 +124,29 @@ let calendarHeatmapGraph =
     |> Graph.createWithSeries
     |> Graph.withTheme Theme.editorial
     |> Graph.withTitle "Daily Commit Activity (2025)"
+
+// Fictional 2D terrain elevation surface — filled contour bands with iso-contour outlines.
+let filledContourGraph =
+    let elevation x y =
+        let peak1 = 120.0 * exp (-(((x - 1.2) ** 2.0 + (y - 1.0) ** 2.0) / 1.8))
+        let peak2 = 85.0 * exp (-(((x + 1.4) ** 2.0 + (y + 1.1) ** 2.0) / 2.2))
+        let valley = -35.0 * exp (-(((x - 0.8) ** 2.0 + (y + 1.3) ** 2.0) / 1.5))
+        peak1 + peak2 + valley
+    Series.filledContourOfFunction elevation (-3.0, 3.0) (-3.0, 3.0) (36, 36)
+    |> Graph.createWithSeries
+    |> Graph.withTheme Theme.editorial
+    |> Graph.withTitle "Elevation Surface — Filled Contour"
+    |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)
+
+// Same scalar field rendered as colored iso-contour lines on dark theme.
+let contourLinesGraph =
+    let elevation x y =
+        let peak1 = 120.0 * exp (-(((x - 1.2) ** 2.0 + (y - 1.0) ** 2.0) / 1.8))
+        let peak2 = 85.0 * exp (-(((x + 1.4) ** 2.0 + (y + 1.1) ** 2.0) / 2.2))
+        peak1 + peak2
+    Series.contourOfFunction elevation (-3.0, 3.0) (-3.0, 3.0) (36, 36)
+    |> Series.withStrokeWidth 2.0
+    |> Graph.createWithSeries
+    |> Graph.withTheme Theme.midnight
+    |> Graph.withTitle "Elevation Surface — Iso-Contour Lines"
+    |> Graph.withTitleStyle (TitleStyle.create 22.0 Center)

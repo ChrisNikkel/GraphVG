@@ -82,6 +82,7 @@ type SeriesKind =
     | Bubble of sizes: float list
     | Heatmap of values: float list
     | CalendarHeatmap of entries: (DateTime * float) list
+    | Contour of grid: ContourGrid
     | Band of highs: float list
     | Candlestick of bars: PriceBar list
     | StockBar of bars: PriceBar list
@@ -259,6 +260,56 @@ module Series =
         let normalized = entries |> List.map (fun (date, value) -> date.Date, value)
         create (CalendarHeatmap normalized) (CalendarLayout.pointsOf normalized)
 
+    let private contourSeries (filled : bool) (levels : float list) (xs : float list) (ys : float list) (zs : float list list) =
+        let grid =
+            {
+                XValues = xs
+                YValues = ys
+                ZValues = zs
+                Levels = levels
+                Filled = filled
+            }
+        let finiteXs = xs |> List.filter Double.IsFinite
+        let finiteYs = ys |> List.filter Double.IsFinite
+        let corners =
+            if finiteXs.IsEmpty || finiteYs.IsEmpty then []
+            else [ List.min finiteXs, List.min finiteYs; List.max finiteXs, List.max finiteYs ]
+        create (Contour grid) corners
+
+    /// Iso-contour lines over a 2D scalar grid (ZValues.[row].[col] at XValues.[col], YValues.[row]).
+    let contour (xs : float list) (ys : float list) (zs : float list list) =
+        contourSeries false [] xs ys zs
+
+    /// Iso-contour lines at explicit threshold levels over a 2D scalar grid.
+    let contourWithLevels (levels : float list) (xs : float list) (ys : float list) (zs : float list list) =
+        contourSeries false levels xs ys zs
+
+    /// Filled contour bands with iso-contour outlines over a 2D scalar grid.
+    let filledContour (xs : float list) (ys : float list) (zs : float list list) =
+        contourSeries true [] xs ys zs
+
+    let private sampleContourGrid (f : float -> float -> float) (xMin : float, xMax : float) (yMin : float, yMax : float) (cols : int, rows : int) =
+        if not (Double.IsFinite xMin && Double.IsFinite xMax && Double.IsFinite yMin && Double.IsFinite yMax) then [], [], []
+        else
+            let safeCols = max 2 (min Contour.maximumGridDimension cols)
+            let safeRows = max 2 (min Contour.maximumGridDimension rows)
+            let dx = (xMax - xMin) / float (safeCols - 1)
+            let dy = (yMax - yMin) / float (safeRows - 1)
+            let xs = [ for c in 0 .. safeCols - 1 -> xMin + float c * dx ]
+            let ys = [ for r in 0 .. safeRows - 1 -> yMin + float r * dy ]
+            let zs = ys |> List.map (fun y -> xs |> List.map (fun x -> f x y))
+            xs, ys, zs
+
+    /// Samples a 2D function f x y onto a grid and builds an iso-contour line series.
+    let contourOfFunction (f : float -> float -> float) (xDomain : float * float) (yDomain : float * float) (resolution : int * int) =
+        let xs, ys, zs = sampleContourGrid f xDomain yDomain resolution
+        contour xs ys zs
+
+    /// Samples a 2D function f x y onto a grid and builds a filled contour band series.
+    let filledContourOfFunction (f : float -> float -> float) (xDomain : float * float) (yDomain : float * float) (resolution : int * int) =
+        let xs, ys, zs = sampleContourGrid f xDomain yDomain resolution
+        filledContour xs ys zs
+
     let withColorScale (colorScale : float -> Color) (series : Series) =
         { series with ColorScale = Some colorScale }
 
@@ -283,7 +334,7 @@ module Series =
         let points = bars |> List.map (fun b -> b.X, b.Close)
         create (StockBar bars) points
 
-    let withLabel label series =
+    let withLabel label (series : Series) =
         { series with Label = Some label }
 
     let withStrokeWidth width (series : Series) =
@@ -543,6 +594,7 @@ module Series =
             { series with
                 Kind = CalendarHeatmap finiteEntries
                 Points = CalendarLayout.pointsOf finiteEntries }
+        | Contour _ -> series
         | Bullet bullets ->
             let sanitized =
                 bullets
@@ -678,6 +730,11 @@ module Series =
             match CalendarLayout.span entries with
             | None -> (0.0, 1.0), (0.0, 1.0)
             | Some calendar -> (-0.5, float calendar.WeekCount - 0.5), (-0.5, 6.5)
+        | Contour grid ->
+            let finiteXs = grid.XValues |> List.filter Double.IsFinite
+            let finiteYs = grid.YValues |> List.filter Double.IsFinite
+            if finiteXs.IsEmpty || finiteYs.IsEmpty then (0.0, 1.0), (0.0, 1.0)
+            else (List.min finiteXs, List.max finiteXs), (List.min finiteYs, List.max finiteYs)
         | Band highs ->
             let xs, yLows = series.Points |> List.unzip
             let finiteHighs = highs |> List.filter Double.IsFinite

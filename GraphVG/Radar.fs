@@ -38,8 +38,8 @@ module RadarChart =
 
     let private maximumRingCount = 100
 
-    let withTheme theme chart = { chart with Theme = theme }
-    let withTitle title chart = { chart with Title = Some title }
+    let withTheme theme (chart : RadarChart) = { chart with Theme = theme }
+    let withTitle title (chart : RadarChart) = { chart with Title = Some title }
     let withAccessibleTitle (title : string) (chart : RadarChart) = { chart with AccessibleTitle = Option.ofObj title }
     let withDescription (description : string) (chart : RadarChart) = { chart with Description = Option.ofObj description }
     let withTitleFontSize size chart = { chart with TitleFontSize = size }

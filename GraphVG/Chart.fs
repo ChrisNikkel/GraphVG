@@ -2,12 +2,16 @@ namespace GraphVG
 
 open System
 
-/// Unified chart wrapper across Graph, PieChart, RadarChart, and SlopeChart with ready-to-use defaults.
+/// Unified chart wrapper across Graph and standalone chart types with ready-to-use defaults.
 type Chart =
     | GraphChart of Graph
     | Pie of PieChart
     | Radar of RadarChart
     | Slope of SlopeChart
+    | Polar of PolarChart
+    | Sankey of SankeyChart
+    | Tree of TreeChart
+    | Network of NetworkChart
 
 /// High-level, single-entry-point API for building, styling, validating, and rendering charts.
 module Chart =
@@ -132,6 +136,51 @@ module Chart =
         |> SlopeChart.withTheme Theme.editorial
         |> Slope
 
+    /// Creates a polar line chart from (angleDegrees, radius) pairs with Theme.editorial.
+    let polarLine (points : (float * float) list) =
+        PolarChart.create [ PolarSeries.line points ]
+        |> PolarChart.withTheme Theme.editorial
+        |> Polar
+
+    /// Creates a polar scatter chart from (angleDegrees, radius) pairs with Theme.editorial.
+    let polarScatter (points : (float * float) list) =
+        PolarChart.create [ PolarSeries.scatter points ]
+        |> PolarChart.withTheme Theme.editorial
+        |> Polar
+
+    /// Creates a Nightingale / wind rose chart from sector labels and radial values with Theme.editorial.
+    let rose (labels : string list) (values : float list) =
+        PolarChart.create [ PolarSeries.rose values ]
+        |> PolarChart.withSectorLabels labels
+        |> PolarChart.withTheme Theme.editorial
+        |> Polar
+
+    /// Creates an iso-contour line chart from a 2D scalar function f x y with Theme.editorial.
+    let contour (f : float -> float -> float) (xDomain : float * float) (yDomain : float * float) (resolution : int * int) =
+        ofSeries [ Series.contourOfFunction f xDomain yDomain resolution ]
+
+    /// Creates a filled contour chart from a 2D scalar function f x y with Theme.editorial.
+    let filledContour (f : float -> float -> float) (xDomain : float * float) (yDomain : float * float) (resolution : int * int) =
+        ofSeries [ Series.filledContourOfFunction f xDomain yDomain resolution ]
+
+    /// Creates a Sankey flow diagram from (source, target, value) triples with Theme.editorial.
+    let sankey (links : (string * string * float) list) =
+        SankeyChart.create links
+        |> SankeyChart.withTheme Theme.editorial
+        |> Sankey
+
+    /// Creates a hierarchical tree diagram from (parent, child) edges with Theme.editorial.
+    let tree (edges : (string * string) list) =
+        TreeChart.ofEdges edges
+        |> TreeChart.withTheme Theme.editorial
+        |> Tree
+
+    /// Creates a force-directed network diagram from (source, target) edges with Theme.editorial.
+    let network (edges : (string * string) list) =
+        NetworkChart.ofEdges edges
+        |> NetworkChart.withTheme Theme.editorial
+        |> Network
+
     /// Sets the visible chart title (and SVG accessibility title unless overridden).
     let withTitle (title : string) (chart : Chart) =
         match chart with
@@ -139,6 +188,10 @@ module Chart =
         | Pie pieChart -> Pie (pieChart |> PieChart.withTitle title)
         | Radar radarChart -> Radar (radarChart |> RadarChart.withTitle title)
         | Slope slopeChart -> Slope (slopeChart |> SlopeChart.withTitle title)
+        | Polar polarChart -> Polar (polarChart |> PolarChart.withTitle title)
+        | Sankey sankeyChart -> Sankey (sankeyChart |> SankeyChart.withTitle title)
+        | Tree treeChart -> Tree (treeChart |> TreeChart.withTitle title)
+        | Network networkChart -> Network (networkChart |> NetworkChart.withTitle title)
 
     /// Sets the SVG <title> text for screen readers.
     let withAccessibleTitle (title : string) (chart : Chart) =
@@ -147,6 +200,10 @@ module Chart =
         | Pie pieChart -> Pie (pieChart |> PieChart.withAccessibleTitle title)
         | Radar radarChart -> Radar (radarChart |> RadarChart.withAccessibleTitle title)
         | Slope slopeChart -> Slope (slopeChart |> SlopeChart.withAccessibleTitle title)
+        | Polar polarChart -> Polar (polarChart |> PolarChart.withAccessibleTitle title)
+        | Sankey sankeyChart -> Sankey (sankeyChart |> SankeyChart.withAccessibleTitle title)
+        | Tree treeChart -> Tree (treeChart |> TreeChart.withAccessibleTitle title)
+        | Network networkChart -> Network (networkChart |> NetworkChart.withAccessibleTitle title)
 
     /// Sets the SVG <desc> text for screen readers.
     let withDescription (description : string) (chart : Chart) =
@@ -155,6 +212,10 @@ module Chart =
         | Pie pieChart -> Pie (pieChart |> PieChart.withDescription description)
         | Radar radarChart -> Radar (radarChart |> RadarChart.withDescription description)
         | Slope slopeChart -> Slope (slopeChart |> SlopeChart.withDescription description)
+        | Polar polarChart -> Polar (polarChart |> PolarChart.withDescription description)
+        | Sankey sankeyChart -> Sankey (sankeyChart |> SankeyChart.withDescription description)
+        | Tree treeChart -> Tree (treeChart |> TreeChart.withDescription description)
+        | Network networkChart -> Network (networkChart |> NetworkChart.withDescription description)
 
     /// Applies a visual theme to any chart type.
     let withTheme (theme : Theme) (chart : Chart) =
@@ -163,6 +224,10 @@ module Chart =
         | Pie pieChart -> Pie (pieChart |> PieChart.withTheme theme)
         | Radar radarChart -> Radar (radarChart |> RadarChart.withTheme theme)
         | Slope slopeChart -> Slope (slopeChart |> SlopeChart.withTheme theme)
+        | Polar polarChart -> Polar (polarChart |> PolarChart.withTheme theme)
+        | Sankey sankeyChart -> Sankey (sankeyChart |> SankeyChart.withTheme theme)
+        | Tree treeChart -> Tree (treeChart |> TreeChart.withTheme theme)
+        | Network networkChart -> Network (networkChart |> NetworkChart.withTheme theme)
 
     /// Sets the plot area width and height when the chart is a GraphChart.
     let withSize (width : float) (height : float) (chart : Chart) =
@@ -197,6 +262,28 @@ module Chart =
             if validItems.IsEmpty then
                 [ warn "EMPTY_SLOPE" "SlopeChart has no finite items." (Some "Provide at least one SlopeItem with finite Left and Right values.") ]
             else []
+        | Polar polarChart ->
+            let hasPoints =
+                polarChart.Series
+                |> List.exists (fun s -> s.Points |> List.exists (fun (a, r) -> Double.IsFinite a && Double.IsFinite r))
+            if not hasPoints then
+                [ warn "EMPTY_POLAR" "PolarChart has no finite polar points." (Some "Add at least one PolarSeries with finite (angle, radius) pairs or rose values.") ]
+            else []
+        | Sankey sankeyChart ->
+            let hasLinks =
+                sankeyChart.Links
+                |> List.exists (fun l -> Double.IsFinite l.Value && l.Value > 0.0 && l.Source <> l.Target)
+            if not hasLinks then
+                [ warn "EMPTY_SANKEY" "SankeyChart has no positive non-self links." (Some "Provide at least one (source, target, value) link with value > 0.") ]
+            else []
+        | Tree treeChart ->
+            if treeChart.Nodes.IsEmpty then
+                [ warn "EMPTY_TREE" "TreeChart has no nodes." (Some "Provide at least one TreeNode or (parent, child) edge.") ]
+            else []
+        | Network networkChart ->
+            if networkChart.Nodes.IsEmpty then
+                [ warn "EMPTY_NETWORK" "NetworkChart has no nodes." (Some "Provide at least one NetworkNode or (source, target) edge.") ]
+            else []
 
     /// Renders any chart to an SVG string.
     let toSvg (chart : Chart) : string =
@@ -205,6 +292,10 @@ module Chart =
         | Pie pieChart -> PieChart.toSvg pieChart
         | Radar radarChart -> RadarChart.toSvg radarChart
         | Slope slopeChart -> SlopeChart.toSvg slopeChart
+        | Polar polarChart -> PolarChart.toSvg polarChart
+        | Sankey sankeyChart -> SankeyChart.toSvg sankeyChart
+        | Tree treeChart -> TreeChart.toSvg treeChart
+        | Network networkChart -> NetworkChart.toSvg networkChart
 
     /// Renders any chart to a standalone HTML page.
     let toHtml (chart : Chart) : string =
@@ -213,6 +304,10 @@ module Chart =
         | Pie pieChart -> PieChart.toHtml pieChart
         | Radar radarChart -> RadarChart.toHtml radarChart
         | Slope slopeChart -> SlopeChart.toHtml slopeChart
+        | Polar polarChart -> PolarChart.toHtml polarChart
+        | Sankey sankeyChart -> SankeyChart.toHtml sankeyChart
+        | Tree treeChart -> TreeChart.toHtml treeChart
+        | Network networkChart -> NetworkChart.toHtml networkChart
 
     /// Writes any chart's SVG output to a file.
     let writeSvg (path : string) (chart : Chart) =

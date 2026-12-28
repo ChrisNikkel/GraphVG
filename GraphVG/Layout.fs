@@ -119,7 +119,7 @@ module internal Layout =
         graph.Series
         |> List.filter (fun s ->
             match s.Kind with
-            | Heatmap _ | Hexbin _ | CalendarHeatmap _ -> true
+            | Heatmap _ | Hexbin _ | CalendarHeatmap _ | Contour _ -> true
             | _ -> false)
 
     let private formatRampValue (v : float) =
@@ -144,6 +144,8 @@ module internal Layout =
             let bins = CommonMath.hexbinBins radius series.Points
             let maxCount = if bins.IsEmpty then 1 else bins |> List.map (fun (_, _, c) -> c) |> List.max
             0.0, float maxCount
+        | Contour grid ->
+            Contour.zRange grid |> Option.defaultValue (0.0, 1.0)
         | _ -> 0.0, 1.0
 
     let private heatmapRampPadding (graph : Graph) =

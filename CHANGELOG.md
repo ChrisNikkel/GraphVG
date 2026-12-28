@@ -17,6 +17,10 @@ All notable changes to GraphVG will be documented in this file.
 - Concise `llms.txt` API reference packed into the repository and NuGet package alongside expanded XML doc comments
 - Gantt chart series (`GanttBar` via `Series.gantt`, `Series.ganttByDate`, and `Chart.gantt`) with multi-series grouping on shared rows, configurable bar height via `withPointRadius`, and optional duration value labels
 - Smooth monotone cubic spline lines (`SmoothLine` via `Series.smoothLine` and `Chart.smoothLine`), 1D Gaussian KDE density curves (`Density` via `Series.density`, `Series.densityWithBandwidth`, and `Chart.density`), and OLS linear trend lines (`Series.trendLine` and `CommonMath.linearRegression`)
+- Polar charts (`PolarChart`, `PolarSeries`) supporting polar lines, polar scatter, filled polar areas, and stacked Nightingale/wind rose charts (`Chart.polarLine`, `Chart.polarScatter`, `Chart.rose`)
+- Contour plots (`Contour of ContourGrid`) via `Series.contour`, `Series.contourWithLevels`, `Series.filledContour`, `Series.contourOfFunction`, `Series.filledContourOfFunction`, `Chart.contour`, and `Chart.filledContour` using marching squares and symmetric triangle-band clipping with automatic color ramps
+- Sankey diagrams (`SankeyChart`, `Chart.sankey`) laying out weighted layered DAGs with cycle-safe topological layering, barycenter crossing reduction, proportional node heights, and curved cubic-Bezier ribbons
+- Hierarchical tree diagrams (`TreeChart`, `Chart.tree`) with `TopDown`, `LeftRight`, and `Radial` orientations and cycle/depth safety, plus node-link network diagrams (`NetworkChart`, `Chart.network`) with deterministic Fruchterman–Reingold `ForceDirected` and `Circular` layouts
 
 ### Changed
 - Box plots (`Box of outliers: float list`) now compute Tukey 1.5×IQR whiskers and render outlier values as open circles beyond the fences while auto-scaling bounds to include all outliers

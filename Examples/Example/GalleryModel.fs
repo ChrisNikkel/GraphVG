@@ -90,6 +90,10 @@ type ExampleChart =
     | RadarExample of RadarChart
     | PieExample of PieChart
     | SlopeExample of SlopeChart
+    | PolarExample of PolarChart
+    | SankeyExample of SankeyChart
+    | TreeExample of TreeChart
+    | NetworkExample of NetworkChart
 
 type VariantGroup =
     | ThemeGroup
@@ -127,6 +131,10 @@ let renderChart chart =
     | RadarExample radar -> RadarChart.toSvg radar
     | PieExample pie -> PieChart.toSvg pie
     | SlopeExample slope -> SlopeChart.toSvg slope
+    | PolarExample polar -> PolarChart.toSvg polar
+    | SankeyExample sankey -> SankeyChart.toSvg sankey
+    | TreeExample tree -> TreeChart.toSvg tree
+    | NetworkExample network -> NetworkChart.toSvg network
 
 let private applyTheme theme chart =
     match chart with
@@ -134,6 +142,10 @@ let private applyTheme theme chart =
     | RadarExample radar -> RadarExample (RadarChart.withTheme theme radar)
     | PieExample pie -> PieExample (PieChart.withTheme theme pie)
     | SlopeExample slope -> SlopeExample (SlopeChart.withTheme theme slope)
+    | PolarExample polar -> PolarExample (PolarChart.withTheme theme polar)
+    | SankeyExample sankey -> SankeyExample (SankeyChart.withTheme theme sankey)
+    | TreeExample tree -> TreeExample (TreeChart.withTheme theme tree)
+    | NetworkExample network -> NetworkExample (NetworkChart.withTheme theme network)
 
 let private themeCallPrefix chart =
     match chart with
@@ -141,6 +153,10 @@ let private themeCallPrefix chart =
     | RadarExample _ -> "|> RadarChart.withTheme "
     | PieExample _ -> "|> PieChart.withTheme "
     | SlopeExample _ -> "|> SlopeChart.withTheme "
+    | PolarExample _ -> "|> PolarChart.withTheme "
+    | SankeyExample _ -> "|> SankeyChart.withTheme "
+    | TreeExample _ -> "|> TreeChart.withTheme "
+    | NetworkExample _ -> "|> NetworkChart.withTheme "
 
 let private isNonAxisKind kind =
     match kind with
@@ -389,6 +405,97 @@ let private slopeVariations (slope : SlopeChart) =
         }
     ]
 
+let private polarVariations (polar : PolarChart) =
+    [
+        if polar.RingCount <> 3 then
+            yield
+                {
+                    Label = "3 Rings"
+                    Group = VariationGroup
+                    CodeSnippet = "|> PolarChart.withRingCount 3"
+                    Svg = polar |> PolarChart.withRingCount 3 |> PolarChart.toSvg
+                }
+        if polar.RingCount <> 8 then
+            yield
+                {
+                    Label = "8 Rings"
+                    Group = VariationGroup
+                    CodeSnippet = "|> PolarChart.withRingCount 8"
+                    Svg = polar |> PolarChart.withRingCount 8 |> PolarChart.toSvg
+                }
+    ]
+
+let private sankeyVariations (sankey : SankeyChart) =
+    [
+        {
+            Label = "Bold Ribbons (0.75)"
+            Group = VariationGroup
+            CodeSnippet = "|> SankeyChart.withLinkOpacity 0.75"
+            Svg = sankey |> SankeyChart.withLinkOpacity 0.75 |> SankeyChart.toSvg
+        }
+        {
+            Label = "Wide Nodes"
+            Group = VariationGroup
+            CodeSnippet = "|> SankeyChart.withNodeWidth 30.0"
+            Svg = sankey |> SankeyChart.withNodeWidth 30.0 |> SankeyChart.toSvg
+        }
+    ]
+
+let private treeVariations (tree : TreeChart) =
+    [
+        if tree.Orientation <> TopDown then
+            yield
+                {
+                    Label = "Top-Down"
+                    Group = VariationGroup
+                    CodeSnippet = "|> TreeChart.withOrientation TopDown"
+                    Svg = tree |> TreeChart.withOrientation TopDown |> TreeChart.toSvg
+                }
+        if tree.Orientation <> LeftRight then
+            yield
+                {
+                    Label = "Left-Right"
+                    Group = VariationGroup
+                    CodeSnippet = "|> TreeChart.withOrientation LeftRight"
+                    Svg = tree |> TreeChart.withOrientation LeftRight |> TreeChart.toSvg
+                }
+        if tree.Orientation <> Radial then
+            yield
+                {
+                    Label = "Radial"
+                    Group = VariationGroup
+                    CodeSnippet = "|> TreeChart.withOrientation Radial"
+                    Svg = tree |> TreeChart.withOrientation Radial |> TreeChart.toSvg
+                }
+    ]
+
+let private networkVariations (network : NetworkChart) =
+    [
+        if network.Layout <> Circular then
+            yield
+                {
+                    Label = "Circular Layout"
+                    Group = VariationGroup
+                    CodeSnippet = "|> NetworkChart.withLayout Circular"
+                    Svg = network |> NetworkChart.withLayout Circular |> NetworkChart.toSvg
+                }
+        if network.Layout <> ForceDirected then
+            yield
+                {
+                    Label = "Force-Directed"
+                    Group = VariationGroup
+                    CodeSnippet = "|> NetworkChart.withLayout ForceDirected"
+                    Svg = network |> NetworkChart.withLayout ForceDirected |> NetworkChart.toSvg
+                }
+        yield
+            {
+                Label = if network.ShowLabels then "Hide Labels" else "Show Labels"
+                Group = VariationGroup
+                CodeSnippet = sprintf "|> NetworkChart.withShowLabels %b" (not network.ShowLabels)
+                Svg = network |> NetworkChart.withShowLabels (not network.ShowLabels) |> NetworkChart.toSvg
+            }
+    ]
+
 let variantsFor (page : ExamplePage) (defaultSvg : string) =
     let prefix = themeCallPrefix page.Chart
     let themePresets =
@@ -430,6 +537,10 @@ let variantsFor (page : ExamplePage) (defaultSvg : string) =
         | RadarExample radar -> radarVariations radar
         | PieExample pie -> pieVariations pie
         | SlopeExample slope -> slopeVariations slope
+        | PolarExample polar -> polarVariations polar
+        | SankeyExample sankey -> sankeyVariations sankey
+        | TreeExample tree -> treeVariations tree
+        | NetworkExample network -> networkVariations network
     defaultVariant :: themeVariants @ customVariations
 
 let private findExamplesSourceDir () =

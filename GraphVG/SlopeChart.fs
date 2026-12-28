@@ -39,11 +39,11 @@ module SlopeChart =
 
     let withLeftLabel label chart = { chart with LeftLabel = label }
     let withRightLabel label chart = { chart with RightLabel = label }
-    let withTheme theme chart = { chart with Theme = theme }
-    let withTitle title chart = { chart with Title = Some title }
+    let withTheme theme (chart : SlopeChart) = { chart with Theme = theme }
+    let withTitle title (chart : SlopeChart) = { chart with Title = Some title }
     let withAccessibleTitle (title : string) (chart : SlopeChart) = { chart with AccessibleTitle = Option.ofObj title }
     let withDescription (description : string) (chart : SlopeChart) = { chart with Description = Option.ofObj description }
-    let withTitleFontSize sz chart = { chart with TitleFontSize = sz }
+    let withTitleFontSize sz (chart : SlopeChart) = { chart with TitleFontSize = sz }
 
     // ── Rendering ─────────────────────────────────────────────────────────────
 

@@ -49,3 +49,32 @@ let donutChartGraph =
     |> PieChart.withInnerRadius 0.55
     |> PieChart.withTheme Theme.editorial
     |> PieChart.withTitle "Q1 Regional Sales — Donut (Fictional)"
+
+// Fictional coastal weather station wind rose — stacked sectors by wind speed band.
+let windRoseGraph =
+    let directions = [ "N"; "NE"; "E"; "SE"; "S"; "SW"; "W"; "NW" ]
+    let lightWind = PolarSeries.rose [ 8.0; 5.0; 4.0; 6.0; 9.0; 12.0; 14.0; 11.0 ] |> PolarSeries.withLabel "5–10 kt"
+    let moderateWind = PolarSeries.rose [ 6.0; 3.0; 2.0; 3.0; 5.0; 11.0; 15.0; 9.0 ] |> PolarSeries.withLabel "10–20 kt"
+    let strongWind = PolarSeries.rose [ 2.0; 1.0; 0.0; 1.0; 2.0; 6.0; 9.0; 4.0 ] |> PolarSeries.withLabel "20+ kt"
+    PolarChart.create [ lightWind; moderateWind; strongWind ]
+    |> PolarChart.withSectorLabels directions
+    |> PolarChart.withTheme Theme.editorial
+    |> PolarChart.withTitle "Coastal Wind Rose (% of Observations)"
+
+// Fictional directional antenna gain pattern — polar area curve plus measured sample points.
+let polarAntennaGraph =
+    let curvePts =
+        [ for deg in 0 .. 10 .. 350 ->
+            let rad = float deg * System.Math.PI / 180.0
+            let gain = 0.25 + 0.75 * abs (System.Math.Cos rad) ** 1.5
+            float deg, gain * 10.0 ]
+    let measuredPts =
+        [ for deg in 0 .. 30 .. 330 ->
+            let rad = float deg * System.Math.PI / 180.0
+            let gain = 0.25 + 0.75 * abs (System.Math.Cos rad) ** 1.5 + 0.04 * System.Math.Sin(3.0 * rad)
+            float deg, gain * 10.0 ]
+    let pattern = PolarSeries.area curvePts |> PolarSeries.withLabel "Model (dB)"
+    let samples = PolarSeries.scatter measuredPts |> PolarSeries.withLabel "Measured" |> PolarSeries.withPointRadius 5.0
+    PolarChart.create [ pattern; samples ]
+    |> PolarChart.withTheme Theme.midnight
+    |> PolarChart.withTitle "Directional Antenna Gain Pattern"

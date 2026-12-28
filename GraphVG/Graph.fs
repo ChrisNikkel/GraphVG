@@ -202,7 +202,7 @@ module Graph =
             match series.Kind with
             | Histogram _ | Bar | HorizontalBar | Waterfall _ | Lollipop | HorizontalLollipop | StackedBar | NormalizedStackedBar | HorizontalStackedBar | HorizontalNormalizedStackedBar
             | Area | Density | StackedArea | NormalizedStackedArea -> IncludeZero
-            | Heatmap _ | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> Tight
+            | Heatmap _ | Contour _ | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> Tight
             | _ -> Padded 0.1
         let domain, range = pointBounds [ series ]
         let xScale, yScale = buildScales (applyPolicy policy domain) (applyPolicy policy range)
@@ -350,8 +350,8 @@ module Graph =
 
     let private fitAxis (graph : Graph) = Option.map (Axis.fitTo graph.Width graph.Height)
 
-    let withXAxis xAxis graph = { graph with XAxis = fitAxis graph xAxis }
-    let withYAxis yAxis graph = { graph with YAxis = fitAxis graph yAxis }
+    let withXAxis xAxis (graph : Graph) = { graph with XAxis = fitAxis graph xAxis }
+    let withYAxis yAxis (graph : Graph) = { graph with YAxis = fitAxis graph yAxis }
 
     let withAxes (xAxis, yAxis) graph =
         {
@@ -1492,6 +1492,62 @@ module Graph =
                                     |> Style.withStrokeWidth borderWidth
                                     |> Style.withFill graph.Theme.Background
                                 cellRect |> Element.createWithStyle style)
+                | Contour grid ->
+                    match Contour.zRange grid with
+                    | None -> []
+                    | Some (zMin, zMax) ->
+                        let colorScale = series.ColorScale |> Option.defaultValue (Theme.defaultHeatmapColorScale zMin zMax)
+                        let levels = Contour.effectiveLevels grid
+                        let toRoundedSvgPoint pt =
+                            let sx, sy = toCoord pt
+                            Point.ofFloats (Math.Round(sx, 1), Math.Round(sy, 1))
+                        let bandEls =
+                            if not grid.Filled then []
+                            else
+                                Contour.filledBands grid
+                                |> List.groupBy fst
+                                |> List.sortBy fst
+                                |> List.choose (fun (midZ, polys) ->
+                                    let bandPath =
+                                        polys
+                                        |> List.fold (fun path (_, poly) ->
+                                            match poly with
+                                            | first :: rest ->
+                                                let moved = path |> Path.addMoveTo Absolute (toRoundedSvgPoint first)
+                                                let lined = rest |> List.fold (fun p pt -> p |> Path.addLineTo Absolute (toRoundedSvgPoint pt)) moved
+                                                lined |> Path.addClosePath
+                                            | [] -> path) Path.empty
+                                    if polys.IsEmpty then None
+                                    else
+                                        let fillColor = colorScale midZ
+                                        let style =
+                                            Style.empty
+                                            |> Style.withFill fillColor
+                                            |> Style.withFillOpacity series.Opacity
+                                            |> Style.withStroke fillColor
+                                            |> Style.withStrokeWidth (Length.ofFloat 0.6)
+                                        Some (bandPath |> Element.createWithStyle style))
+                        let lineWidth = series.StrokeWidth |> Option.defaultValue (if grid.Filled then 0.9 else 1.8)
+                        let lineEls =
+                            levels
+                            |> List.choose (fun level ->
+                                let segments = Contour.isoSegments grid level
+                                if segments.IsEmpty then None
+                                else
+                                    let lineColor =
+                                        if grid.Filled then graph.Theme.AxisPen.Color
+                                        else colorScale level
+                                    let lineOpacity = if grid.Filled then series.Opacity * 0.45 else series.Opacity
+                                    let linePen = Pen.create lineColor |> Pen.withWidth (Length.ofFloat lineWidth) |> Pen.withOpacity lineOpacity
+                                    let lineStyle = Style.createWithPen linePen |> Style.withFillOpacity 0.0 |> applyDash series.StrokeDash
+                                    let levelPath =
+                                        segments
+                                        |> List.fold (fun path (p1, p2) ->
+                                            path
+                                            |> Path.addMoveTo Absolute (toRoundedSvgPoint p1)
+                                            |> Path.addLineTo Absolute (toRoundedSvgPoint p2)) Path.empty
+                                    Some (levelPath |> Element.createWithStyle lineStyle))
+                        bandEls @ lineEls
                 | Bubble sizes ->
                     // Radius is area-proportional: a point with twice the size value renders with twice the area.
                     // The largest bubble has radius maxRadiusPx (default 40 px, or set via withPointRadius).

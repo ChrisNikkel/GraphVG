@@ -35,6 +35,7 @@ module Validation =
         | Sunburst nodes -> nodes.IsEmpty
         | ParallelSets(dimensions, flows) -> dimensions.Length < 2 || flows.IsEmpty
         | CalendarHeatmap entries -> entries.IsEmpty
+        | Contour grid -> (Contour.zRange grid).IsNone
         | Candlestick bars | StockBar bars -> bars.IsEmpty
         | _ -> series.Points.IsEmpty
 

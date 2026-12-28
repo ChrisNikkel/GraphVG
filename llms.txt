@@ -31,6 +31,11 @@ let svg =
 - `Chart.donut (slices : (string * float) list)`
 - `Chart.radar (axes : string list) (namedSeries : (string * float list) list)`
 - `Chart.slope (leftLabel : string) (rightLabel : string) (items : (string * float * float) list)`
+- `Chart.polarLine (points : (float * float) list)` / `Chart.polarScatter` / `Chart.rose (labels : string list) (values : float list)`
+- `Chart.contour` / `Chart.filledContour` `(f : float -> float -> float) (xDomain) (yDomain) (cols, rows)`
+- `Chart.sankey (links : (string * string * float) list)`
+- `Chart.tree (edges : (string * string) list)`
+- `Chart.network (edges : (string * string) list)`
 - `Chart.ofSeries (series : Series list)` (auto-bounds, `Theme.editorial`, auto-legend for 2+ labeled series)
 - `Chart.ofGraph (graph : Graph)`
 
@@ -68,7 +73,7 @@ let checkedSvg = GraphVG.toSvgChecked graph // Result<string, Diagnostic list>
 4. **Default theme**: `Graph.create` and `Graph.createWithSeries` default to `Theme.empty` (no grid lines). Call `Graph.withTheme Theme.editorial` or `Theme.midnight` (or use `Chart.*`, which defaults to `Theme.editorial`).
 5. **Plain text only**: Titles, labels, tooltips, and descriptions are XML-escaped automatically. Pass plain text (`"Q1 & Q2"`), never pre-escaped `&amp;`.
 6. **Y scale pixel direction**: SVG Y runs downward, so explicit vertical scales use `(CommonMath.canvasSize, 0.0)` (bottom-to-top) except top-down category axes created by `Graph.withYCategories`.
-7. **Standalone chart types**: `PieChart`, `RadarChart`, and `SlopeChart` have their own `toSvg`/`toHtml` (or wrap them via `Chart.pie` / `Chart.radar` / `Chart.slope`).
+7. **Standalone chart types**: `PieChart`, `RadarChart`, `SlopeChart`, `PolarChart`, `SankeyChart`, `TreeChart`, and `NetworkChart` each have their own `toSvg`/`toHtml` (or wrap them via `Chart.*`).
 
 ## Series Constructors (`Series.*`)
 
@@ -78,7 +83,7 @@ let checkedSvg = GraphVG.toSvgChecked graph // Result<string, Diagnostic list>
 | Bars | `bar`, `stackedBar`, `normalizedStackedBar`, `lollipop`, `waterfall` (`withTotalAt`) — `(x, value) list` |
 | Horizontal bars | `horizontalBar`, `horizontalStackedBar` (negative stacks left for diverging surveys), `horizontalNormalizedStackedBar`, `horizontalLollipop` — `(value, yRow) list`; `gantt` `(yRow, xStart, xEnd)` / `ganttByDate` `(yRow, startDate, endDate)` |
 | Distributions | `histogram`, `histogramWithBins n`, `box` (1.5×IQR whiskers + outliers), `boxAt x`, `violin`, `violinAt x`, `density`, `ridgeLine yBase`, `stripPlot x`, `horizontalStrip y` — `float list` |
-| Multi-value | `bubble` `(x, y, size)`, `band` `(x, yLow, yHigh)`, `dumbbell` `(yRow, x1, x2)`, `heatmap` `(col, row, value)`, `calendarHeatmap` `(DateTime * float) list`, `hexbin radius points` |
+| Multi-value | `bubble` `(x, y, size)`, `band` `(x, yLow, yHigh)`, `dumbbell` `(yRow, x1, x2)`, `heatmap` `(col, row, value)`, `calendarHeatmap` `(DateTime * float) list`, `contour` / `filledContour` / `contourOfFunction` / `filledContourOfFunction`, `hexbin radius points` |
 | Financial | `candlestick`, `stockBar` — `PriceBar list` (`{ X; Open; High; Low; Close }`) |
 | Hierarchical / Flow | `pie` `float list` (`withSliceLabels`), `funnel` `(label * value) list`, `treemap` `(label * value) list`, `sunburst` `SunburstNode list`, `bullet` `BulletData list`, `parallelSets` `dims flows` |
 | Helpers | `byCategory`, `byRow`, `byDate`, `ofFunction`, `lineOfFunction`, `scatterOfFunction` |

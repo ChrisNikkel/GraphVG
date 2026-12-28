@@ -4796,3 +4796,268 @@ module SmoothDensityTrendTests =
         match CommonMath.linearRegression pts with
         | Some (slope, intercept) -> CommonMath.isNear m slope && CommonMath.isNear b intercept
         | None -> false
+
+module PolarChartTests =
+
+    open System.Xml.Linq
+    open FsCheck
+
+    let private assertValidFiniteSvg (svg : string) =
+        Assert.Contains("<svg", svg)
+        for token in [ "NaN"; "Infinity"; "∞" ] do
+            Assert.False(svg.Contains token, sprintf "SVG contains %s" token)
+        XDocument.Parse svg |> ignore
+
+    [<Fact>]
+    let ``polar chart renders line, scatter, area, and stacked rose charts with accessibility and semantic groups`` () =
+        let line = PolarSeries.line [ 0.0, 4.0; 90.0, 6.0; 180.0, 3.0; 270.0, 5.0 ] |> PolarSeries.withLabel "Line"
+        let scatter = PolarSeries.scatter [ 45.0, 5.0; 135.0, 4.0 ] |> PolarSeries.withLabel "Samples"
+        let area = PolarSeries.area [ 0.0, 2.0; 120.0, 5.0; 240.0, 4.0 ] |> PolarSeries.withLabel "Area"
+        let svg =
+            PolarChart.create [ line; scatter; area ]
+            |> PolarChart.withTheme Theme.editorial
+            |> PolarChart.withTitle "Polar Mix"
+            |> PolarChart.withDescription "Combined polar line, scatter, and area."
+            |> PolarChart.toSvg
+        assertValidFiniteSvg svg
+        Assert.Contains("<title>Polar Mix</title>", svg)
+        Assert.Contains("<desc>Combined polar line, scatter, and area.</desc>", svg)
+        Assert.Contains("class=\"graphvg-grid\"", svg)
+        Assert.Contains("class=\"graphvg-axes\"", svg)
+        Assert.Contains("class=\"graphvg-series\"", svg)
+        Assert.Contains("class=\"graphvg-legend\"", svg)
+
+        let rose1 = PolarSeries.rose [ 10.0; 20.0; 15.0; 8.0 ] |> PolarSeries.withLabel "Low"
+        let rose2 = PolarSeries.rose [ 5.0; 10.0; 8.0; 4.0 ] |> PolarSeries.withLabel "High"
+        let roseSvg =
+            PolarChart.create [ rose1; rose2 ]
+            |> PolarChart.withSectorLabels [ "N"; "E"; "S"; "W" ]
+            |> PolarChart.withTheme Theme.editorial
+            |> PolarChart.toSvg
+        assertValidFiniteSvg roseSvg
+        Assert.Contains("<path", roseSvg)
+        Assert.Contains("N", roseSvg)
+
+        Assert.Empty(Chart.rose [ "N"; "E"; "S"; "W" ] [ 3.0; 5.0; 2.0; 4.0 ] |> Chart.validate)
+        Assert.Contains("EMPTY_POLAR", Chart.polarLine [] |> Chart.validate |> List.map (fun d -> d.Code))
+
+    [<Fact>]
+    let ``polar chart sanitizes non-finite inputs, empty series, and extreme ring counts`` () =
+        let bad = PolarSeries.scatter [ nan, 1.0; 90.0, infinity; 180.0, -5.0; 270.0, 3.0 ]
+        PolarChart.create [ bad ]
+        |> PolarChart.withRingCount 1_000_000
+        |> PolarChart.toSvg
+        |> assertValidFiniteSvg
+        PolarChart.create [] |> PolarChart.toSvg |> assertValidFiniteSvg
+
+    [<Property>]
+    let ``polar rose chart renders valid XML for any non-empty positive sector list`` (values : NonEmptyArray<PositiveInt>) =
+        let vs = values.Get |> Array.truncate 16 |> Array.map (fun v -> float v.Get) |> Array.toList
+        let svg = PolarChart.create [ PolarSeries.rose vs ] |> PolarChart.toSvg
+        XDocument.Parse svg |> ignore
+        svg.Contains("<path") && not (svg.Contains("NaN"))
+
+module ContourTests =
+
+    open System
+    open System.Xml.Linq
+
+    let private assertValidFiniteSvg (svg : string) =
+        Assert.Contains("<svg", svg)
+        for token in [ "NaN"; "Infinity"; "∞" ] do
+            Assert.False(svg.Contains token, sprintf "SVG contains %s" token)
+        XDocument.Parse svg |> ignore
+
+    [<Fact>]
+    let ``contour and filledContour render iso-lines, filled bands, and color ramp`` () =
+        let paraboloid x y = x * x + y * y
+        let lineSvg =
+            Series.contourOfFunction paraboloid (-2.0, 2.0) (-2.0, 2.0) (20, 20)
+            |> Graph.createWithSeries
+            |> Graph.withTheme Theme.editorial
+            |> GraphVG.toSvg
+        assertValidFiniteSvg lineSvg
+        Assert.Contains("<path", lineSvg)
+        Assert.Contains("class=\"graphvg-color-ramp\"", lineSvg)
+
+        let filledSvg =
+            Series.filledContourOfFunction paraboloid (-2.0, 2.0) (-2.0, 2.0) (20, 20)
+            |> Graph.createWithSeries
+            |> Graph.withTheme Theme.editorial
+            |> GraphVG.toSvg
+        assertValidFiniteSvg filledSvg
+        Assert.Contains("<path", filledSvg)
+        Assert.Contains("Z", filledSvg)
+        Assert.Contains("class=\"graphvg-color-ramp\"", filledSvg)
+
+        // Saddle case (x * y) tests marching squares disambiguation
+        let saddleSvg =
+            Chart.filledContour (fun x y -> x * y) (-2.0, 2.0) (-2.0, 2.0) (16, 16)
+            |> Chart.withTitle "Saddle Surface"
+            |> Chart.toSvg
+        assertValidFiniteSvg saddleSvg
+        Assert.Contains("<title>Saddle Surface</title>", saddleSvg)
+
+    [<Fact>]
+    let ``contour handles empty, constant, non-finite, and oversized grid inputs safely`` () =
+        Series.contour [] [] [] |> Graph.createWithSeries |> GraphVG.toSvg |> assertValidFiniteSvg
+        Series.contour [ 0.0; 1.0 ] [ 0.0; 1.0 ] [ [ 5.0; 5.0 ]; [ 5.0; 5.0 ] ] |> Graph.createWithSeries |> GraphVG.toSvg |> assertValidFiniteSvg
+        Series.filledContour [ 0.0; 1.0; 2.0 ] [ 0.0; 1.0; 2.0 ] [ [ 0.0; nan; 2.0 ]; [ 1.0; infinity; 3.0 ]; [ 2.0; 3.0; 4.0 ] ]
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertValidFiniteSvg
+        // Resolution cap protects against DoS
+        Series.contourOfFunction (fun x y -> x + y) (0.0, 1.0) (0.0, 1.0) (5000, 5000)
+        |> Graph.createWithSeries
+        |> GraphVG.toSvg
+        |> assertValidFiniteSvg
+
+module SankeyChartTests =
+
+    open System
+    open System.Xml.Linq
+
+    let private assertValidFiniteSvg (svg : string) =
+        Assert.Contains("<svg", svg)
+        for token in [ "NaN"; "Infinity"; "∞" ] do
+            Assert.False(svg.Contains token, sprintf "SVG contains %s" token)
+        XDocument.Parse svg |> ignore
+
+    [<Fact>]
+    let ``sankey renders multi-stage DAG with skip-layer links, nodes, labels, and accessibility`` () =
+        let svg =
+            SankeyChart.create
+                [
+                    "Solar", "Grid", 30.0
+                    "Gas", "Grid", 40.0
+                    "Gas", "Heating", 20.0
+                    "Grid", "Homes", 45.0
+                    "Grid", "Industry", 25.0
+                    "Heating", "Homes", 20.0
+                ]
+            |> SankeyChart.withTheme Theme.editorial
+            |> SankeyChart.withTitle "Energy Sankey"
+            |> SankeyChart.withDescription "Layered municipal energy flows."
+            |> SankeyChart.toSvg
+        assertValidFiniteSvg svg
+        Assert.Contains("<title>Energy Sankey</title>", svg)
+        Assert.Contains("<desc>Layered municipal energy flows.</desc>", svg)
+        Assert.Contains("class=\"graphvg-series\"", svg)
+        Assert.Contains("class=\"graphvg-nodes\"", svg)
+        Assert.Contains("class=\"graphvg-labels\"", svg)
+        Assert.Contains("<path", svg)
+
+        Assert.Empty(Chart.sankey [ "A", "B", 10.0 ] |> Chart.validate)
+        Assert.Contains("EMPTY_SANKEY", Chart.sankey [] |> Chart.validate |> List.map (fun d -> d.Code))
+
+    [<Fact>]
+    let ``sankey handles cycles, self-loops, non-finite values, and empty input safely`` () =
+        let cyclic =
+            SankeyChart.create
+                [
+                    "A", "B", 10.0
+                    "B", "C", 10.0
+                    "C", "A", 10.0
+                    "A", "A", 5.0
+                    "B", "D", nan
+                    "C", "D", infinity
+                    "D", "E", -3.0
+                ]
+        cyclic |> SankeyChart.toSvg |> assertValidFiniteSvg
+        SankeyChart.create [] |> SankeyChart.toSvg |> assertValidFiniteSvg
+
+module TreeAndNetworkTests =
+
+    open System
+    open System.Xml.Linq
+
+    let private assertValidFiniteSvg (svg : string) =
+        Assert.Contains("<svg", svg)
+        for token in [ "NaN"; "Infinity"; "∞" ] do
+            Assert.False(svg.Contains token, sprintf "SVG contains %s" token)
+        XDocument.Parse svg |> ignore
+
+    [<Fact>]
+    let ``tree chart renders TopDown, LeftRight, and Radial orientations with semantic groups`` () =
+        let edges = [ "Root", "A"; "Root", "B"; "A", "A1"; "A", "A2"; "B", "B1" ]
+        for orientation in [ TopDown; LeftRight; Radial ] do
+            let svg =
+                TreeChart.ofEdges edges
+                |> TreeChart.withOrientation orientation
+                |> TreeChart.withTheme Theme.editorial
+                |> TreeChart.withTitle "Org Tree"
+                |> TreeChart.withDescription "Tree layout"
+                |> TreeChart.toSvg
+            assertValidFiniteSvg svg
+            Assert.Contains("<title>Org Tree</title>", svg)
+            Assert.Contains("<desc>Tree layout</desc>", svg)
+            Assert.Contains("class=\"graphvg-edges\"", svg)
+            Assert.Contains("class=\"graphvg-nodes\"", svg)
+            Assert.Contains("class=\"graphvg-labels\"", svg)
+            Assert.Contains("A1", svg)
+
+        Assert.Empty(Chart.tree edges |> Chart.validate)
+        Assert.Contains("EMPTY_TREE", Chart.tree [] |> Chart.validate |> List.map (fun d -> d.Code))
+
+    [<Fact>]
+    let ``tree chart guards against cycles and deep chains without stack overflow`` () =
+        let cyclic =
+            [
+                { Id = "A"; Label = "A"; Parent = None }
+                { Id = "B"; Label = "B"; Parent = Some "A" }
+                { Id = "C"; Label = "C"; Parent = Some "B" }
+                { Id = "B"; Label = "B"; Parent = Some "C" }
+            ]
+        let deep =
+            { Id = "n0"; Label = "n0"; Parent = None }
+            :: [ for i in 1 .. 200 -> { Id = sprintf "n%d" i; Label = sprintf "n%d" i; Parent = Some (sprintf "n%d" (i - 1)) } ]
+        for nodes in [ cyclic; deep ] do
+            let mutable svg = ""
+            let thread = Threading.Thread((fun () -> svg <- TreeChart.create nodes |> TreeChart.toSvg), 512 * 1024)
+            thread.Start()
+            Assert.True(thread.Join(TimeSpan.FromSeconds 5.0))
+            assertValidFiniteSvg svg
+
+    [<Fact>]
+    let ``network chart renders deterministic ForceDirected and Circular layouts with grouped legend`` () =
+        let nodes =
+            [
+                { Id = "API"; Label = "API"; Group = Some "Edge"; Weight = 3.0 }
+                { Id = "Auth"; Label = "Auth"; Group = Some "Core"; Weight = 2.0 }
+                { Id = "DB"; Label = "DB"; Group = Some "Data"; Weight = 4.0 }
+                { Id = "Cache"; Label = "Cache"; Group = Some "Data"; Weight = 2.0 }
+            ]
+        let edges =
+            [
+                { Source = "API"; Target = "Auth"; Weight = 2.0 }
+                { Source = "API"; Target = "DB"; Weight = 3.0 }
+                { Source = "API"; Target = "Cache"; Weight = 2.0 }
+                { Source = "Auth"; Target = "DB"; Weight = 1.5 }
+            ]
+        let chart =
+            NetworkChart.create nodes edges
+            |> NetworkChart.withTheme Theme.editorial
+            |> NetworkChart.withTitle "Services"
+            |> NetworkChart.withDescription "Microservice dependencies"
+        let svg1 = NetworkChart.toSvg chart
+        let svg2 = NetworkChart.toSvg chart
+        assertValidFiniteSvg svg1
+        Assert.Equal(svg1, svg2)
+        Assert.Contains("class=\"graphvg-edges\"", svg1)
+        Assert.Contains("class=\"graphvg-nodes\"", svg1)
+        Assert.Contains("class=\"graphvg-labels\"", svg1)
+        Assert.Contains("class=\"graphvg-legend\"", svg1)
+
+        let circularSvg = chart |> NetworkChart.withLayout Circular |> NetworkChart.toSvg
+        assertValidFiniteSvg circularSvg
+        Assert.Contains("<path", circularSvg)
+
+        Assert.Empty(Chart.network [ "A", "B"; "B", "C" ] |> Chart.validate)
+        Assert.Contains("EMPTY_NETWORK", Chart.network [] |> Chart.validate |> List.map (fun d -> d.Code))
+
+    [<Fact>]
+    let ``network chart handles empty, self-loop, and non-finite weights safely`` () =
+        let nodes = [ { Id = "A"; Label = null; Group = None; Weight = nan }; { Id = "B"; Label = "B"; Group = None; Weight = infinity } ]
+        let edges = [ { Source = "A"; Target = "A"; Weight = 1.0 }; { Source = "A"; Target = "B"; Weight = -5.0 } ]
+        NetworkChart.create nodes edges |> NetworkChart.toSvg |> assertValidFiniteSvg
+        NetworkChart.create [] [] |> NetworkChart.toSvg |> assertValidFiniteSvg

@@ -253,6 +253,24 @@ let examples =
             BindingName = "radarChartGraph"
             Chart = RadarExample PolarCharts.radarChartGraph
         }
+        {
+            FileName = "polar-wind-rose.html"
+            Title = "Wind Rose (Polar)"
+            Description = "Fictional coastal weather station observations — stacked Nightingale rose sectors across eight compass directions by wind speed band."
+            Category = ComparisonAndRanking
+            SourceFile = "PolarCharts.fs"
+            BindingName = "windRoseGraph"
+            Chart = PolarExample PolarCharts.windRoseGraph
+        }
+        {
+            FileName = "polar-antenna.html"
+            Title = "Polar Pattern & Scatter (Dark)"
+            Description = "Fictional directional antenna gain curve rendered as a filled polar area with measured polar scatter points overlaid."
+            Category = ComparisonAndRanking
+            SourceFile = "PolarCharts.fs"
+            BindingName = "polarAntennaGraph"
+            Chart = PolarExample PolarCharts.polarAntennaGraph
+        }
 
         // Distributions
         {
@@ -383,6 +401,24 @@ let examples =
             BindingName = "collisionGraph"
             Chart = StandardGraph HexbinCharts.collisionGraph
         }
+        {
+            FileName = "contour-filled.html"
+            Title = "Filled Contour Plot"
+            Description = "Fictional 2D elevation surface rendered with symmetric triangle-clipped contour bands, iso-contour lines, and a right-margin color ramp."
+            Category = ScatterAndDensity
+            SourceFile = "ScatterCharts.fs"
+            BindingName = "filledContourGraph"
+            Chart = StandardGraph ScatterCharts.filledContourGraph
+        }
+        {
+            FileName = "contour-lines.html"
+            Title = "Iso-Contour Lines (Dark)"
+            Description = "Marching-squares iso-contour lines colored by elevation level on a dark theme."
+            Category = ScatterAndDensity
+            SourceFile = "ScatterCharts.fs"
+            BindingName = "contourLinesGraph"
+            Chart = StandardGraph ScatterCharts.contourLinesGraph
+        }
 
         // Part-to-Whole & Flow
         {
@@ -474,6 +510,42 @@ let examples =
             SourceFile = "BarCharts.fs"
             BindingName = "parallelSetsGraph"
             Chart = StandardGraph BarCharts.parallelSetsGraph
+        }
+        {
+            FileName = "sankey-energy.html"
+            Title = "Sankey Diagram"
+            Description = "Fictional municipal energy flow from generation sources through grid and heating to end-use sectors — layered DAG layout with proportional cubic-Bezier ribbons."
+            Category = PartToWholeAndFlow
+            SourceFile = "DiagramCharts.fs"
+            BindingName = "sankeyEnergyGraph"
+            Chart = SankeyExample DiagramCharts.sankeyEnergyGraph
+        }
+        {
+            FileName = "tree-org.html"
+            Title = "Tree Diagram"
+            Description = "Fictional engineering organization hierarchy laid out with a tidy leaf-centered top-down tree."
+            Category = PartToWholeAndFlow
+            SourceFile = "DiagramCharts.fs"
+            BindingName = "treeOrgGraph"
+            Chart = TreeExample DiagramCharts.treeOrgGraph
+        }
+        {
+            FileName = "tree-radial.html"
+            Title = "Radial Tree Diagram (Dark)"
+            Description = "Hierarchical taxonomy laid out radially from center to leaves on a dark theme."
+            Category = PartToWholeAndFlow
+            SourceFile = "DiagramCharts.fs"
+            BindingName = "treeRadialGraph"
+            Chart = TreeExample DiagramCharts.treeRadialGraph
+        }
+        {
+            FileName = "network-services.html"
+            Title = "Network Diagram"
+            Description = "Fictional microservice dependency graph positioned with a deterministic Fruchterman–Reingold force-directed layout and color-coded service groups."
+            Category = PartToWholeAndFlow
+            SourceFile = "DiagramCharts.fs"
+            BindingName = "networkServicesGraph"
+            Chart = NetworkExample DiagramCharts.networkServicesGraph
         }
 
         // Axes, Scales & Subplots

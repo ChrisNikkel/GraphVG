@@ -38,6 +38,7 @@
     <Compile Include="Scale.fs" />
     <Compile Include="DateTicks.fs" />
     <Compile Include="CalendarLayout.fs" />
+    <Compile Include="Contour.fs" />
     <Compile Include="Series.fs" />
     <Compile Include="ExpressionLimits.fs" />
     <Compile Include="Plot.fs" />
@@ -52,6 +53,10 @@
     <Compile Include="Radar.fs" />
     <Compile Include="PieChart.fs" />
     <Compile Include="SlopeChart.fs" />
+    <Compile Include="PolarChart.fs" />
+    <Compile Include="SankeyChart.fs" />
+    <Compile Include="TreeChart.fs" />
+    <Compile Include="NetworkChart.fs" />
     <Compile Include="Chart.fs" />
   </ItemGroup>
   <ItemGroup>

@@ -36,11 +36,11 @@ module PieChart =
     let withStartAngle a chart =
         let safeAngle = if Double.IsFinite a then a else 0.0
         { chart with StartAngle = safeAngle }
-    let withTheme theme chart = { chart with Theme = theme }
-    let withTitle title chart = { chart with Title = Some title }
+    let withTheme theme (chart : PieChart) = { chart with Theme = theme }
+    let withTitle title (chart : PieChart) = { chart with Title = Some title }
     let withAccessibleTitle (title : string) (chart : PieChart) = { chart with AccessibleTitle = Option.ofObj title }
     let withDescription (description : string) (chart : PieChart) = { chart with Description = Option.ofObj description }
-    let withTitleFontSize size chart = { chart with TitleFontSize = size }
+    let withTitleFontSize size (chart : PieChart) = { chart with TitleFontSize = size }
 
     // ── Arc helpers ───────────────────────────────────────────────────────────
 
