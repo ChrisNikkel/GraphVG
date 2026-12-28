@@ -4,6 +4,8 @@ All notable changes to GraphVG will be documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 - `CalendarHeatmap` series kind (`Series.calendarHeatmap`): daily calendar grid with week columns, Mon–Sun rows, month abbreviations on the X axis, a right-margin color ramp, and missing days filled with the background color
 - Direct value labels via `Series.withValueLabels` and `Series.withValueLabelFormat` on bars, horizontal bars, vertical and horizontal stacked bars, histograms, and heatmap cells, with automatic contrasting text color

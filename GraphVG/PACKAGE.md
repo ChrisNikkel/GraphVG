@@ -10,39 +10,53 @@ An F# library that generates charts as plain SVG or HTML, with no JavaScript. Bu
 dotnet add package GraphVG
 ```
 
-## Example
+## Quick Start
+
+```fsharp
+open GraphVG
+
+let svg =
+    Chart.line [ 1.0, 2.0; 2.0, 3.5; 3.0, 3.0; 4.0, 5.2 ]
+    |> Chart.withTitle "Quarterly Revenue"
+    |> Chart.toSvg
+```
+
+Or compose multiple series with full control over scales, axes, and themes:
 
 ```fsharp
 open GraphVG
 
 let points = [ 1.0, 2.0; 2.0, 3.5; 3.0, 3.0; 4.0, 5.2 ]
 
-Series.line points
+Series.smoothLine points
 |> Series.withLabel "Revenue"
 |> Series.withStrokeWidth 3.0
 |> Graph.createWithSeries
-|> Graph.addSeries (Series.scatter points |> Series.withPointRadius 8.0)
-|> Graph.withTheme Theme.light
+|> Graph.addSeries (Series.trendLine points |> Series.withLabel "Trend")
+|> Graph.addSeries (Series.scatter points |> Series.withPointRadius 6.0)
+|> Graph.withTheme Theme.editorial
 |> Graph.withTitle "Quarterly Revenue"
+|> Graph.withLegend (Legend.create LegendTop)
 |> GraphVG.writeHtml "revenue.html"
 ```
 
-Use `GraphVG.toSvg` or `GraphVG.toHtml` to get a string instead of a file.
+Use `GraphVG.toSvg`, `GraphVG.toSvgChecked`, or `GraphVG.toHtml` to get a string instead of writing a file.
 
-## Chart types
+## Chart Types
 
-- Line, step, area, stacked area, streamgraph, and confidence band
-- Bar, stacked bar, lollipop, dumbbell, waterfall, funnel, and bullet
-- Scatter, bubble, strip plot, heatmap, calendar heatmap, and hexbin
-- Histogram, box, violin, and ridgeline
-- Pie, donut, radar, sunburst, treemap, parallel sets, slope, and bump
-- Candlestick and stock bars
-- Math expressions with `Plot`, such as `sin(x) * x^2`
+- **Trends & XY**: line, smooth cubic spline, step, trend line, area, stacked area, streamgraph, and confidence band
+- **Bars & Comparisons**: bar, horizontal bar, vertical/horizontal/diverging stacked bar, Gantt, lollipop, dumbbell, waterfall, funnel, bullet, slope, and bump
+- **Distributions**: histogram, box (Tukey 1.5×IQR whiskers & outliers), Gaussian KDE density, violin, ridgeline, and strip plot
+- **2D & Matrix**: scatter, bubble, heatmap, calendar heatmap, hexbin, and contour / filled contour
+- **Polar & Part-to-Whole**: pie, donut, radar, polar line/scatter/area, wind/Nightingale rose, sunburst, treemap, and parallel sets
+- **Flow & Network**: Sankey diagrams, hierarchical trees (top-down, left-right, radial), and force-directed / circular networks
+- **Financial & Math**: candlestick, stock bars, and symbolic math expressions with `Plot` (`sin(x) * x^2`, derivatives, roots)
 
-Graphs also support themes, legends, annotations, error bars, tooltips, log scales, dual Y axes, and subplots.
+Charts also support modern and retro themes (`Theme.editorial`, `Theme.midnight`, `Theme.nord`, `Theme.okabeIto`, and more), legends, annotations, value labels, error bars, tooltips, log/date/category axes, dual Y axes, titled shared-axis subplots, SVG `<title>`/`<desc>` accessibility, semantic `class` groups, validation diagnostics, and an included `llms.txt` API guide.
 
 ## More
 
-- [Documentation](https://github.com/ChrisNikkel/GraphVG/wiki)
+- [Live Gallery](https://chrisnikkel.github.io/GraphVG/)
+- [Documentation Wiki](https://github.com/ChrisNikkel/GraphVG/wiki)
 - [Changelog](https://github.com/ChrisNikkel/GraphVG/blob/main/CHANGELOG.md)
 - [Report a bug](https://github.com/ChrisNikkel/GraphVG/issues)

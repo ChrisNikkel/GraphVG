@@ -212,7 +212,20 @@ module PolarChart =
                 |> List.fold max 0.0
             let maxVal =
                 let raw = max roseMaxTotal nonRoseMax
-                if raw <= epsilon || not (Double.IsFinite raw) then 1.0 else raw
+                if raw <= epsilon || not (Double.IsFinite raw) then 1.0
+                else
+                    let rawStep = raw / float rings
+                    let mag = 10.0 ** floor (log10 rawStep)
+                    let norm = rawStep / mag
+                    let niceNorm =
+                        if norm <= 1.0 then 1.0
+                        elif norm <= 2.0 then 2.0
+                        elif norm <= 2.5 then 2.5
+                        elif norm <= 4.0 then 4.0
+                        elif norm <= 5.0 then 5.0
+                        elif norm <= 8.0 then 8.0
+                        else 10.0
+                    niceNorm * mag * float rings
 
             // 0° at top (-π/2), clockwise
             let degToRad deg = -Math.PI / 2.0 + deg * Math.PI / 180.0
@@ -249,13 +262,9 @@ module PolarChart =
                     |> Element.createWithStyle (Style.createWithPen gridPen))
 
             let perimeterLabelEls =
-                let labelShift =
-                    match chart.SectorLabels with
-                    | Some labels when not labels.IsEmpty && not roseSeries.IsEmpty -> 180.0 / float labels.Length
-                    | _ -> 0.0
                 spokeSpecs
                 |> List.map (fun (deg, label) ->
-                    let rad = degToRad (deg + labelShift)
+                    let rad = degToRad deg
                     let lx = cx + (outerRadius + labelGap) * Math.Cos rad
                     let ly = cy + (outerRadius + labelGap) * Math.Sin rad
                     let cosA = Math.Cos rad
@@ -354,8 +363,9 @@ module PolarChart =
                                     let r0 = clamp 0.0 1.0 (starts.[sectorIdx] / maxVal) * outerRadius
                                     let r1 = clamp 0.0 1.0 (ends.[sectorIdx] / maxVal) * outerRadius
                                     if r1 - r0 > 0.5 then
-                                        let a1 = -Math.PI / 2.0 + float sectorIdx * sectorAngle + padAngle / 2.0
-                                        let a2 = -Math.PI / 2.0 + float (sectorIdx + 1) * sectorAngle - padAngle / 2.0
+                                        let centerAngle = -Math.PI / 2.0 + float sectorIdx * sectorAngle
+                                        let a1 = centerAngle - sectorAngle / 2.0 + padAngle / 2.0
+                                        let a2 = centerAngle + sectorAngle / 2.0 - padAngle / 2.0
                                         yield sectorWedgePath cx cy r0 r1 a1 a2 |> Element.createWithStyle fillStyle ]
                             | _ -> [])
                 |> List.concat
@@ -401,8 +411,8 @@ module PolarChart =
             [
                 [ bgEl ]
                 layer "graphvg-grid" (ringEls @ spokeEls)
-                layer "graphvg-axes" (ringLabelEls @ perimeterLabelEls)
                 layer "graphvg-series" seriesEls
+                layer "graphvg-axes" (ringLabelEls @ perimeterLabelEls)
                 layer "graphvg-legend" legendEls
                 titleEls
             ]

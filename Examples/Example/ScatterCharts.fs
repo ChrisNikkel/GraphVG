@@ -144,7 +144,16 @@ let contourLinesGraph =
         let peak1 = 120.0 * exp (-(((x - 1.2) ** 2.0 + (y - 1.0) ** 2.0) / 1.8))
         let peak2 = 85.0 * exp (-(((x + 1.4) ** 2.0 + (y + 1.1) ** 2.0) / 2.2))
         peak1 + peak2
+    let darkGlowScale v =
+        let t = max 0.0 (min 1.0 (v / 120.0))
+        if t < 0.5 then
+            let u = t * 2.0
+            Color.ofValues (byte (30.0 + u * 26.0), byte (90.0 + u * 99.0), byte (155.0 + u * 93.0))
+        else
+            let u = (t - 0.5) * 2.0
+            Color.ofValues (byte (56.0 + u * 195.0), byte (189.0 + u * 2.0), byte (248.0 - u * 212.0))
     Series.contourOfFunction elevation (-3.0, 3.0) (-3.0, 3.0) (36, 36)
+    |> Series.withColorScale darkGlowScale
     |> Series.withStrokeWidth 2.0
     |> Graph.createWithSeries
     |> Graph.withTheme Theme.midnight

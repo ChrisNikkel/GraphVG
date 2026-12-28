@@ -310,7 +310,8 @@ module TreeChart =
                         match chart.Orientation with
                         | TopDown ->
                             if isLeaf then x, y + labelGap, Middle, HangingBaseline
-                            else x, y - labelGap, Middle, AlphabeticBaseline
+                            elif p.Depth = 0 then x, y - labelGap, Middle, AlphabeticBaseline
+                            else x + labelGap, y, Start, CentralBaseline
                         | LeftRight ->
                             if isLeaf then x + labelGap, y, Start, CentralBaseline
                             elif p.Depth = 0 then x - labelGap, y, End, CentralBaseline

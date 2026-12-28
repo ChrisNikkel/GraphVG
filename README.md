@@ -34,9 +34,9 @@ dotnet add package GraphVG
 
 <!-- GALLERY:START -->
 <table>
-<tr><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/confidence-band.html"><img src="docs/examples/confidence-band.svg" width="280" alt="Confidence Band" /></a><br /><b>Confidence Band</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/subplots-mixed.html"><img src="docs/examples/subplots-mixed.svg" width="280" alt="Subplots — Mixed Types (Dark)" /></a><br /><b>Subplots — Mixed Types (Dark)</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/streamgraph.html"><img src="docs/examples/streamgraph.svg" width="280" alt="Streamgraph" /></a><br /><b>Streamgraph</b></td></tr>
-<tr><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/ridgeline-exams.html"><img src="docs/examples/ridgeline-exams.svg" width="280" alt="Ridgeline / Joy Plot (Dark)" /></a><br /><b>Ridgeline / Joy Plot (Dark)</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/sunburst-headcount.html"><img src="docs/examples/sunburst-headcount.svg" width="280" alt="Sunburst Diagram" /></a><br /><b>Sunburst Diagram</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/hexbin-collision.html"><img src="docs/examples/hexbin-collision.svg" width="280" alt="Hexbin Chart (Dark)" /></a><br /><b>Hexbin Chart (Dark)</b></td></tr>
-<tr><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/calendar-heatmap.html"><img src="docs/examples/calendar-heatmap.svg" width="280" alt="Calendar Heatmap" /></a><br /><b>Calendar Heatmap</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/plot-gaussian.html"><img src="docs/examples/plot-gaussian.svg" width="280" alt="Gaussian + Derivative" /></a><br /><b>Gaussian + Derivative</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/radar-chart.html"><img src="docs/examples/radar-chart.svg" width="280" alt="Radar Chart" /></a><br /><b>Radar Chart</b></td></tr>
+<tr><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/sankey-energy.html"><img src="docs/examples/sankey-energy.svg" width="280" alt="Sankey Diagram" /></a><br /><b>Sankey Diagram</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/subplots-mixed.html"><img src="docs/examples/subplots-mixed.svg" width="280" alt="Subplots — Mixed Types (Dark)" /></a><br /><b>Subplots — Mixed Types (Dark)</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/streamgraph.html"><img src="docs/examples/streamgraph.svg" width="280" alt="Streamgraph" /></a><br /><b>Streamgraph</b></td></tr>
+<tr><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/ridgeline-exams.html"><img src="docs/examples/ridgeline-exams.svg" width="280" alt="Ridgeline / Joy Plot (Dark)" /></a><br /><b>Ridgeline / Joy Plot (Dark)</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/sunburst-headcount.html"><img src="docs/examples/sunburst-headcount.svg" width="280" alt="Sunburst Diagram" /></a><br /><b>Sunburst Diagram</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/contour-lines.html"><img src="docs/examples/contour-lines.svg" width="280" alt="Iso-Contour Lines (Dark)" /></a><br /><b>Iso-Contour Lines (Dark)</b></td></tr>
+<tr><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/calendar-heatmap.html"><img src="docs/examples/calendar-heatmap.svg" width="280" alt="Calendar Heatmap" /></a><br /><b>Calendar Heatmap</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/plot-gaussian.html"><img src="docs/examples/plot-gaussian.svg" width="280" alt="Gaussian + Derivative" /></a><br /><b>Gaussian + Derivative</b></td><td align="center" width="320"><a href="https://chrisnikkel.github.io/GraphVG/polar-wind-rose.html"><img src="docs/examples/polar-wind-rose.svg" width="280" alt="Wind Rose (Polar)" /></a><br /><b>Wind Rose (Polar)</b></td></tr>
 </table>
 
 <p align="center"><a href="https://chrisnikkel.github.io/GraphVG/"><b>Browse all 82 interactive examples →</b></a> · <a href="https://github.com/ChrisNikkel/GraphVG/wiki"><b>Wiki &amp; API Docs</b></a></p>
@@ -93,10 +93,12 @@ let html = GraphVG.toHtml graph
 Simple start:
 
 ```fsharp
+open GraphVG
+
 let html =
-    Graph.create [ unitCircle; lissajous ] (-1.2, 1.2) (-1.2, 1.2)
-    |> Graph.withTheme Theme.editorial
-    |> GraphVG.toHtml
+    Chart.line [ 1.0, 2.0; 2.0, 3.5; 3.0, 3.0; 4.0, 5.2 ]
+    |> Chart.withTitle "Quarterly Revenue"
+    |> Chart.toHtml
 ```
 
 Layout spacing is configurable per graph:
@@ -150,6 +152,8 @@ Tests/              # xUnit and FsCheck test suite
 
 ## Documentation
 
+- Quick API reference for humans & LLMs: [llms.txt](llms.txt)
+- Wiki & API docs: [GraphVG Wiki](https://github.com/ChrisNikkel/GraphVG/wiki)
 - Design notes: [DESIGN.md](DESIGN.md)
 - Requirements/backlog: [REQUIREMENTS.md](REQUIREMENTS.md)
 - Developer guidance: [AGENTS.md](AGENTS.md)

@@ -8,8 +8,9 @@ Architecture reference for the GraphVG library. Focuses on the *why* behind stru
 
 ```mermaid
 flowchart TD
-    subgraph data["Data"]
+    subgraph data["Data & Math"]
         SC[Scale]
+        CT[Contour]
         SR[Series]
         PL[Plot]
     end
@@ -22,40 +23,70 @@ flowchart TD
         AX[Axis]
         LG[Legend]
         AN[Annotation]
+        VA[Validation]
         LY[Layout]
     end
 
     GR[Graph]
     GVG[GraphVG]
 
-    subgraph polar["Polar Charts"]
+    subgraph standalone["Standalone Charts"]
         RC[RadarChart]
         PC[PieChart]
+        SL[SlopeChart]
+        PO[PolarChart]
+        SK[SankeyChart]
+        TR[TreeChart]
+        NW[NetworkChart]
     end
+
+    CH[Chart Facade]
 
     data --> assembly
     style --> assembly
     assembly --> GR
     GR --> GVG
-    data --> polar
-    style --> polar
+    data --> standalone
+    style --> standalone
+    GVG --> CH
+    standalone --> CH
 ```
 
-Two inputs flow into the library — **Data** (series points, scales, expressions) and **Style** (theme colors and pens). Both feed **Assembly**, which builds the structural pieces: `Axis`, `Legend`, `Annotation`, and `Layout`. Assembly's output feeds `Graph`, which delegates final SVG rendering to `GraphVG`.
+Two inputs flow into the library — **Data** (series points, scales, contour grids, expressions) and **Style** (theme colors and pens). Both feed **Assembly**, which builds the structural pieces: `Axis`, `Legend`, `Annotation`, `Validation`, and `Layout`. Assembly's output feeds `Graph`, which delegates final SVG rendering to `GraphVG`.
 
-**Polar Charts** (`RadarChart`, `PieChart`) are self-contained: they take Data and Style directly, do their own layout and rendering, and produce SVG without going through the Assembly → Graph → GraphVG pipeline.
+**Standalone Charts** (`RadarChart`, `PieChart`, `SlopeChart`, `PolarChart`, `SankeyChart`, `TreeChart`, `NetworkChart`) are self-contained: they take Data and Style directly, do their own layout and rendering, and produce SVG without going through the `Graph` → `GraphVG` pipeline.
 
-`CommonMath` is an internal utility (pure float math) that underpins Data and Assembly but is not a user-facing concept. `Legend` and `Annotation` take explicit parameters rather than a `Graph` record to avoid a circular dependency. `Layout` compiles after `Graph` because `heatmapRampElements` calls `Graph.canvasSizeOf`; all other Layout functions take an explicit `cs : float` and are consumed only by `GraphVG`.
+**Unified Facade** (`Chart`) sits above both `Graph` and every standalone chart type, offering single-call constructors (`Chart.line`, `Chart.bar`, `Chart.sankey`, `Chart.rose`, `Chart.tree`, `Chart.network`, etc.) with `Theme.editorial` defaults, validation (`Chart.validate`), accessibility metadata, and `toSvg`/`toHtml`.
+
+`CommonMath` is an internal utility (pure float math) that underpins Data and Assembly but is not a user-facing concept. `XmlText` strips XML-forbidden control characters and neutralizes unpaired UTF-16 surrogates across all SVG output. `Legend` and `Annotation` take explicit parameters rather than a `Graph` record to avoid circular dependencies. `Layout` compiles after `Graph` and `Validation` and is kept internal; public spacing configuration lives in `LayoutSpacing`.
 
 ---
 
 ## Standalone chart types
 
-`RadarChart` and `PieChart` are standalone chart types: they own their own layout math, rendering, and `toSvg`/`toHtml` output. They do not use `Graph` or `GraphVG`.
+`RadarChart`, `PieChart`, `SlopeChart`, `PolarChart`, `SankeyChart`, `TreeChart`, and `NetworkChart` are standalone chart types: they own their own layout math, rendering, and `toSvg`/`toHtml` output. They do not use `Graph` or `GraphVG`.
 
-**When to use standalone vs SeriesKind:** A new chart type is standalone when its geometry is fundamentally incompatible with the XY `Graph` coordinate system. Radar charts use a polar web of evenly-spaced radial axes; pie/donut charts have no axes at all. Forcing either into a `SeriesKind` would require the `Graph` pipeline to special-case non-XY rendering, which would break the clean data-to-pixel transform model. The standalone pattern keeps `Graph` purely XY and lets each polar type own its geometry completely.
+**When to use standalone vs SeriesKind:** A new chart type is standalone when its geometry is fundamentally incompatible with the XY `Graph` coordinate system. Polar and radar charts use radial coordinates; pie charts have no axes; Sankey, tree, and network diagrams lay out nodes and links in graph topology space. Forcing them into a `SeriesKind` would require `Graph` to special-case non-XY rendering and break the clean data-to-pixel transform model.
 
-**Shared infrastructure:** Standalone types still consume `Theme` for color palettes and `canvasSize` from `CommonMath` for proportional layout. They follow the same `create`/`with*`/`toSvg`/`toHtml` API pattern as the `Graph`/`GraphVG` pipeline so the library feels consistent.
+**Shared infrastructure:** Standalone types still consume `Theme` for color palettes, `XmlText` for safe SVG serialization, and `canvasSize` from `CommonMath` for proportional layout. They follow the same `create`/`with*`/`withAccessibleTitle`/`withDescription`/`toSvg`/`toHtml` API pattern as `Graph`/`GraphVG` and emit the same semantic SVG `class` groups (`graphvg-grid`, `graphvg-axes`, `graphvg-series`, `graphvg-nodes`, `graphvg-edges`, `graphvg-labels`, `graphvg-legend`) so output stays consistent across the library.
+
+---
+
+## Semantic SVG Structure & Accessibility
+
+Every rendered SVG uses standard SVG 1.1/2 `<g class="graphvg-...">` groups (never non-standard `data-*` attributes) to separate structural layers (`graphvg-grid`, `graphvg-series`, `graphvg-axes`, `graphvg-legend`, `graphvg-annotations`, `graphvg-color-ramp`, `graphvg-tooltips`, `graphvg-panel`, `graphvg-separators`, `graphvg-nodes`, `graphvg-edges`, `graphvg-labels`). Charts also emit standard SVG `<title>` and `<desc>` elements via `withAccessibleTitle` and `withDescription` (defaulting `<title>` to the visible `Title` when set).
+
+---
+
+## Validation Diagnostics
+
+`Validation` inspects a `Graph` (or `Chart`) before rendering and returns structured `Diagnostic` values (`Severity` via `[<RequireQualifiedAccess>] DiagnosticSeverity`, `Code`, `Message`, `Hint`) for issues such as empty series, non-positive values on log scales, mismatched lengths, or missing right-axis scale configuration. `GraphVG.toSvgChecked` pairs validation with rendering, returning `Result<string, Diagnostic list>`.
+
+---
+
+## Contour Plots
+
+`Contour.fs` implements pure-float marching squares (`isoSegments`) and symmetric 4-triangle cell subdivision clipped against band thresholds (`filledBands`) over bounded scalar grids (`<= 100×100`, `<= 30` levels). Whole cells lying inside a single contour band emit a single quad rather than four triangles, and `Graph.fs` batches all polygons in each band (and all segments in each iso-level) into one `<path>` per band/level to keep SVG DOM size compact.
 
 ---
 

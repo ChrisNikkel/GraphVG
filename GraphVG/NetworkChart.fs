@@ -314,6 +314,22 @@ module NetworkChart =
             let labelEls =
                 if not chart.ShowLabels then []
                 else
+                    let neighborDirs =
+                        Array.init normalizedNodes.Length (fun i ->
+                            let x, y = positions.[i]
+                            let mutable sx, sy = 0.0, 0.0
+                            for (u, v, _) in validEdges do
+                                let other = if u = i then Some v elif v = i then Some u else None
+                                match other with
+                                | Some j ->
+                                    let ox, oy = positions.[j]
+                                    let dx, dy = ox - x, oy - y
+                                    let d = sqrt (dx * dx + dy * dy)
+                                    if d > epsilon then
+                                        sx <- sx + dx / d
+                                        sy <- sy + dy / d
+                                | None -> ()
+                            sx, sy)
                     normalizedNodes
                     |> List.mapi (fun i n ->
                         let x, y = positions.[i]
@@ -328,7 +344,18 @@ module NetworkChart =
                                 let anchor = if abs nx < 0.2 then Middle elif nx > 0.0 then Start else End
                                 x + nx * (r + cs * 0.010), y + ny * (r + cs * 0.010), anchor, CentralBaseline
                             | ForceDirected ->
-                                x, y - r - cs * 0.006, Middle, AlphabeticBaseline
+                                let sx, sy = neighborDirs.[i]
+                                let mag = sqrt (sx * sx + sy * sy)
+                                let nx, ny =
+                                    if mag > 0.15 then -sx / mag, -sy / mag
+                                    else 0.0, -1.0
+                                let gap = r + cs * 0.010
+                                let anchor = if abs nx < 0.35 then Middle elif nx > 0.0 then Start else End
+                                let baseline =
+                                    if ny < -0.45 then AlphabeticBaseline
+                                    elif ny > 0.45 then HangingBaseline
+                                    else CentralBaseline
+                                x + nx * gap, y + ny * gap, anchor, baseline
                         Text.create (Point.ofFloats (lx, ly)) n.Label
                         |> Text.withFontSize labelFontSize
                         |> Text.withAnchor anchor

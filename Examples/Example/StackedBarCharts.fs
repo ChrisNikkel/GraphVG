@@ -43,15 +43,15 @@ let energyMixGraph =
 // Fictional employee survey results — diverging horizontal stacked bars centered at zero.
 let divergingSurveyGraph =
     let formatPct value = sprintf "%.0f%%" (abs value)
-    let stronglyDisagree =
-        Series.byRow [ -14.0; -6.0; -22.0; -9.0 ]
-        |> Series.horizontalStackedBar
-        |> Series.withLabel "Strongly Disagree"
-        |> Series.withValueLabelFormat formatPct
     let disagree =
         Series.byRow [ -18.0; -12.0; -25.0; -15.0 ]
         |> Series.horizontalStackedBar
         |> Series.withLabel "Disagree"
+        |> Series.withValueLabelFormat formatPct
+    let stronglyDisagree =
+        Series.byRow [ -14.0; -6.0; -22.0; -9.0 ]
+        |> Series.horizontalStackedBar
+        |> Series.withLabel "Strongly Disagree"
         |> Series.withValueLabelFormat formatPct
     let agree =
         Series.byRow [ 40.0; 46.0; 33.0; 44.0 ]
@@ -63,8 +63,8 @@ let divergingSurveyGraph =
         |> Series.horizontalStackedBar
         |> Series.withLabel "Strongly Agree"
         |> Series.withValueLabelFormat formatPct
-    Graph.createWithSeries stronglyDisagree
-    |> Graph.addSeries disagree
+    Graph.createWithSeries disagree
+    |> Graph.addSeries stronglyDisagree
     |> Graph.addSeries agree
     |> Graph.addSeries stronglyAgree
     |> Graph.withYCategories [ "Tooling"; "Mentorship"; "Meetings"; "Work-Life" ]

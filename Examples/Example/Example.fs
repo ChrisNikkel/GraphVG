@@ -764,15 +764,15 @@ let examples =
 
 let readmeShowcaseFiles =
     [
-        "confidence-band.html"
+        "sankey-energy.html"
         "subplots-mixed.html"
         "streamgraph.html"
         "ridgeline-exams.html"
         "sunburst-headcount.html"
-        "hexbin-collision.html"
+        "contour-lines.html"
         "calendar-heatmap.html"
         "plot-gaussian.html"
-        "radar-chart.html"
+        "polar-wind-rose.html"
     ]
 
 let writeGallerySite outputDirectory (renderedPages : (ExamplePage * string) list) =

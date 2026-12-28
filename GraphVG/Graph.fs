@@ -209,6 +209,7 @@ module Graph =
         let xAxis, yAxis =
             match series.Kind with
             | ParallelSets _ | Pie _ | Funnel _ | Treemap _ | Bullet _ | Sunburst _ -> None, None
+            | Contour _ -> Some (Axis.create Bottom xScale), Some (Axis.create AxisPosition.Left yScale)
             | _ -> defaultAxes xScale yScale
         {
             Series = [ series ]
